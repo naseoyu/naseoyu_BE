@@ -67,3 +67,26 @@ def test_documented_error_shape_matches_response():
         assert responses[status]['content']['application/json']['schema']['$ref'] == '#/components/schemas/ErrorResponse'
     fields = schema['components']['schemas']['ErrorResponse']['required']
     assert set(post([]).json()) == set(fields) == {'error', 'code'}
+
+
+@pytest.mark.skipif(not shutil.which('pdftotext'), reason='requires Poppler')
+def test_frontend_forecast_labels_match_the_correct_inspection_items():
+    from io import BytesIO
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+
+    data = BytesIO()
+    canvas = Canvas(data)
+    pdfmetrics.registerFont(UnicodeCIDFont('HYSMyeongJo-Medium'))
+    canvas.setFont('HYSMyeongJo-Medium', 11)
+    rows = ['연료비_발전기', '공업용수_냉각', '감가상각비_GPU_System', '감가상각비_DC구축',
+            '감가상각비_Fit-out공사', '감가상각비_액체냉각구축', '외주용역비_시설운영', '외주용역비_NW운영']
+    for i, line in enumerate([*rows, '상수도_식수', '소모품비_시설운영']):
+        canvas.drawString(40, 760-24*i, line)
+    canvas.save()
+    result = post([doc(data.getvalue())])
+    assert result.status_code == 200
+    found = {item['itemNumber']: item['detectedValue'] for item in result.json()['items']
+             if item['existsInDocument']}
+    assert found == dict(enumerate(rows, 3))

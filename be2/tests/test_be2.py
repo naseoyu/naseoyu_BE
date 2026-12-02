@@ -82,6 +82,7 @@ def test_end_to_end_mock_report_and_export(client,db,settings,scenario):
     result=client.get(f'/v1/analyses/{rid}').json()
     assert result['state']=='completed'
     assert result['result']['is_mock'] is True
+    assert 'forecast25Data' not in result['result']
     assert result['result']['metrics']['monthly_cost_krw'] is None
     report=client.get(f'/v1/analyses/{rid}/report').json()
     export=client.get(f'/v1/analyses/{rid}/export').json()
@@ -239,3 +240,32 @@ def test_port_fallback():
         actual=bind_local(busy.getsockname()[1])
         try:assert actual.getsockname()[1]!=busy.getsockname()[1]
         finally:actual.close()
+
+
+def test_forecast_round_trip(client, db, settings, scenario):
+    keys = ['yMinus1', 'y0', 'yPlus1', 'yPlus2', 'yPlus3', 'yPlus4']
+    forecast = {
+        'hasExtractedForecast': True,
+        'periods': [
+            {'key': key, 'label': key, 'startDate': f'{2026+i}-01-01',
+             'endDate': f'{2026+i}-12-31', 'months': 12}
+            for i, key in enumerate(keys)
+        ],
+        'matrix': {str(n): {key: n*i for i, key in enumerate(keys)} for n in range(1, 26)},
+    }
+
+    class ForecastAgent(MockAgent):
+        async def analyze(self, scenario, emit):
+            base = await super().analyze(scenario, emit)
+            return {**base.model_dump(), 'forecast25Data': forecast}
+
+    rid = queue(db, settings, scenario)
+    complete(db, settings, ForecastAgent())
+    url = f'/v1/analyses/{rid}'
+    for result in (client.get(url).json(), client.get(url+'/export').json()):
+        assert result['result']['forecast25Data'] == forecast
+
+    del forecast['matrix']['25']['yPlus4']
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError, match='six period amounts'):
+        AgentResult.model_validate({**result['result'], 'forecast25Data': forecast})

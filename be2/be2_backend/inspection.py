@@ -20,14 +20,14 @@ TEXT_BYTES = 4 * 1024**2
 ITEMS = (
     ('전력료', '전기요금', 'electricity cost'),
     ('인터넷 전용 회선 서비스', '인터넷전용회선', 'dedicated internet access'),
-    ('발전기 연료비', 'generator fuel'),
-    ('공업용수 및 냉각 비용', '냉각용수', 'cooling water'),
-    ('GPU 시스템 감가상각비', 'gpu depreciation'),
-    ('데이터센터 구축 감가상각비', 'data center depreciation'),
-    ('Fit-out 공사 감가상각비', 'fit-out depreciation'),
-    ('액체냉각 구축 감가상각비', 'liquid cooling depreciation'),
-    ('시설 운영 외주용역비', 'outsourced facility operations'),
-    ('NW 운영 외주용역비', 'outsourced network operations'),
+    ('발전기 연료비', 'generator fuel', '연료비_발전기'),
+    ('공업용수 및 냉각 비용', '냉각용수', 'cooling water', '공업용수_냉각'),
+    ('GPU 시스템 감가상각비', 'gpu depreciation', '감가상각비_GPU_System'),
+    ('데이터센터 구축 감가상각비', 'data center depreciation', '감가상각비_DC구축'),
+    ('Fit-out 공사 감가상각비', 'fit-out depreciation', '감가상각비_Fit-out공사'),
+    ('액체냉각 구축 감가상각비', 'liquid cooling depreciation', '감가상각비_액체냉각구축'),
+    ('시설 운영 외주용역비', 'outsourced facility operations', '외주용역비_시설운영'),
+    ('NW 운영 외주용역비', 'outsourced network operations', '외주용역비_NW운영'),
     ('수선유지비', 'repair and maintenance'),
 )
 
@@ -110,7 +110,7 @@ async def extract(document):
 
 
 def normalize(text):
-    return ''.join(text.casefold().split())
+    return ''.join(text.casefold().split()).replace('_', '')
 
 
 NORMALIZED_ITEMS = tuple(tuple(normalize(alias) for alias in names) for names in ITEMS)
@@ -144,4 +144,4 @@ async def inspect_documents(body: InspectionRequest):
         value, source = found.get(number, ('미기재', '검사한 텍스트에서 등록된 명칭을 찾지 못했습니다.'))
         items.append(InspectionItem(itemNumber=number, itemName=names[0], existsInDocument=number in found,
                                     detectedValue=value, estimatedValue='-', estimateBasis=source))
-    return InspectionResult(items=items, inspectedAt=datetime.now(UTC), modelUsed='local-text-match-v1')
+    return InspectionResult(items=items, inspectedAt=datetime.now(UTC), modelUsed='local-text-match-v2')

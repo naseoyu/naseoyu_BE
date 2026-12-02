@@ -63,6 +63,8 @@ python3 -m venv .venv
 | GET | `/v1/analyses/{id}/events` | SSE 실시간 이벤트와 재생 |
 | GET | `/v1/analyses/{id}/report` | 완료 리포트 |
 | GET | `/v1/analyses/{id}/export` | 입력 스냅샷·결과·리포트 JSON 다운로드 |
+| PUT | `/v1/dashboard-history/{id}/revisions/{n}` | FE 분석 이력 및 사용자가 수정한 비용표 저장 |
+| GET | `/v1/dashboard-history/{id}` · `/v1/dashboard-history/{id}/report.pdf` | 선택한 이력 복원 · 한글 PDF 다운로드. `?revision=n` 지원 |
 | POST | `/v1/analyses/{id}/cancel` | 대기/실행 중 작업 취소 |
 | POST | `/v1/analyses/{id}/retry` | 실패/취소 작업 재시도 |
 

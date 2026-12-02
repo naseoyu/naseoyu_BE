@@ -1,146 +1,108 @@
 # 데이터센터 Agent — BE 2 전용 백엔드
 
-## v1.1.0 — 2026-11-17 개발
+## v1.1.1 — 2026-12-01 개발
 
-CSV 업로드·구조 검증·원본 저장·미리보기·분석 입력 연결을 추가했습니다.
-사용법과 제한은 `docs/CSV_INTAKE.md`를 확인하세요.
-비용 공통 스키마는 미정이므로 숫자·통화·기간 검증 완료를 의미하지 않습니다.
-DOCX/PDF 추출과 실제 OpenAI 분석은 후속 작업입니다. 기존 API는 유지됩니다.
+# 데이터센터 Agent — BE 2 백엔드
 
-**담당 범위: API·DB·Preset 저장·분석 이력·비동기 워커·SSE·취소·재시도.**
+AI 데이터센터 비용 예측 Agent의 API·저장·비동기 실행을 담당하는 백엔드입니다.
+비용 분석·추천·LLM 호출(BE 1)은 정해진 Agent 인터페이스로 연결되며,
+기본 `MockAgent`로 전체 흐름을 실행할 수 있습니다(결과 `is_mock=true`, 비용 `null`).
 
-BE 1의 비용 분석·추천·프롬프트·LLM 호출은 포함하지 않습니다. 기본 `MockAgent`로 BE 2의 전체 흐름을 실행할 수 있으며, 결과는 `is_mock=true`, 비용은 `null`로 표시됩니다. BE 1은 정해진 Python 인터페이스에 실제 Agent를 연결합니다.
+## 주요 기능
 
-이전 통합 백엔드와 구분되는 독립 프로젝트입니다. `be2.db`라는 새 DB를 사용하고, 이전 DB를 연결하지 않습니다. 배포·인증·EXE 빌드는 이번 범위에 없습니다.
+- Preset 기반 시나리오 저장과 버전 관리
+- 분석 작업 등록, 비동기 실행, 취소·재시도
+- SSE를 통한 실시간 진행 상황 전달과 재생
+- 분석 리포트 조회 및 JSON 내보내기
+- CSV 비용 데이터 업로드와 시나리오 연결
+- PDF 문서의 비용 항목 사전 검사
+- 25개 비용 항목의 기간별 예측표 보존
+- 대시보드 이력 버전 저장과 한글 PDF 리포트 다운로드
 
-## 실행
+## 구현 내용
 
-저장소 루트에서 `cd be2`를 실행한 뒤 아래 명령을 사용하세요.
+### 시나리오와 Preset
+- 소형·중형·대형 Preset을 DB에 저장하고 조회합니다.
+- 시나리오는 `{name, inputs}` 형식으로 저장하며, 수정 시 새 버전을 만듭니다.
+- `expected_version`으로 동시 수정 충돌을 감지합니다(409). 이전 버전은 변경하지 않습니다.
 
-Python 3.11 이상이 필요합니다. Windows는 `start_windows.bat`를 더블 클릭하거나 다음을 실행하세요.
+### 분석 실행
+- 분석 요청은 DB에 등록되고 워커가 가져가 실행합니다.
+- `Idempotency-Key`로 중복 요청을 막습니다. 같은 키·같은 요청은 같은 분석을 반환합니다.
+- 워커는 실행 소유권(임대)을 주기적으로 갱신하고, 만료된 작업은 다른 워커가 회수합니다.
+- 취소 시 소유권을 무효화해 늦게 도착한 결과가 저장되지 않게 합니다.
+- 실패·취소된 작업은 명시적으로 재시도할 수 있습니다.
+- API 내장 워커(기본)와 별도 프로세스 워커 모두 지원합니다.
 
-```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[test]"
-.\.venv\Scripts\python.exe -m be2_backend.cli serve --open
-```
+### 실시간 진행 상황
+- `GET /v1/analyses/{id}/events`로 SSE 이벤트를 구독합니다.
+- 이전 이벤트 재생과 중단 지점부터의 재개를 지원합니다.
 
-3.13이 없으면 `py -3.11`을 사용할 수 있습니다. BAT는 설치된 3.13, 3.12, 3.11을 순서대로 확인합니다. 최초 패키지 설치에는 인터넷이 필요합니다. PowerShell 가상환경 활성화는 필요하지 않습니다.
+### 리포트와 내보내기
+- 완료된 분석의 리포트를 조회합니다.
+- 입력 스냅샷·결과·리포트를 하나의 JSON 파일로 내려받습니다.
 
-Linux/macOS:
+### CSV 업로드
+- CSV 구조를 검증하고 원본을 저장한 뒤 미리보기를 제공합니다.
+- 업로드한 데이터를 시나리오로 바로 저장할 수 있습니다.
+- 제한: 1 MiB, 5,000행, 100열, 셀당 10,000자
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[test]'
-.venv/bin/python -m be2_backend.cli serve --open
-```
+### PDF 비용 항목 사전 검사
+- 텍스트 PDF에서 11개 핵심 비용 항목의 언급 여부와 첫 일치 행을 찾습니다.
+- 금액 검증·추정은 하지 않으며, 문서와 결과는 DB에 저장하지 않습니다.
+- Poppler `pdftotext`를 사용합니다. 제한: PDF당 15 MiB, 요청 전체 50 MiB
 
-기본 주소는 `http://127.0.0.1:8010/docs`입니다. 포트를 사용할 수 없으면 다른 포트를 자동 선택하므로 콘솔의 실제 주소를 확인하세요. `/docs`에서 API를 실행하고 `/openapi.json`으로 스키마를 가져올 수 있습니다.
+### 25개 비용 항목 예측표
+- BE 1 Agent가 `forecast25Data`를 제공하면 분석 결과에 그대로 보존합니다.
+- 기간은 Y-1부터 Y+4까지 6개, 항목은 1~25번, 값은 원 단위 정수입니다.
 
-## 확인 순서
-
-1. `GET /v1/presets/small`로 DB에 저장된 예시를 조회합니다.
-2. 응답의 `scenario`를 `POST /v1/scenarios`에 넣어 저장합니다.
-3. 반환된 `scenario_id`, `version`으로 `POST /v1/analyses`를 호출합니다. `Idempotency-Key` 헤더에 UUID 등 고유한 키를 넣습니다.
-4. `GET /v1/analyses/{id}/events`로 진행 상황을 구독합니다.
-5. 완료 후 분석 조회·리포트·JSON 다운로드를 확인합니다.
-
-모의 Agent는 짧은 시간에 완료됩니다. 취소를 확인하려면 `BE2_INLINE_WORKER=false`로 API만 실행하여 대기 상태에서 취소하거나 테스트의 지연 Agent를 사용합니다.
+### 대시보드 이력과 PDF 리포트
+- 프론트의 분석 이력과 사용자가 수정한 비용표를 버전별로 저장합니다.
+- 원하는 버전을 복원할 수 있습니다(`?revision=n`).
+- 저장된 스냅샷을 A4 가로 한글 PDF로 내려받습니다(나눔고딕).
 
 ## API
 
 | 메서드 | 경로 | 기능 |
 |---|---|---|
-| GET | `/health` | API·DB 스키마 확인. 분리 워커 생존 확인은 아님 |
-| GET | `/v1/presets` | 저장된 Preset 목록 |
-| GET | `/v1/presets/{id}` | Preset 상세 |
-| POST / GET | `/v1/scenarios` | 시나리오 저장 / 목록 |
+| GET | `/health` | API·DB 상태 확인 |
+| GET | `/v1/presets`, `/v1/presets/{id}` | Preset 목록·상세 |
+| POST / GET | `/v1/scenarios` | 시나리오 저장·목록 |
 | GET | `/v1/scenarios/{id}` | 최신 버전 조회 |
-| POST / GET | `/v1/scenarios/{id}/versions` | 새 버전 저장 / 버전 목록 |
+| POST / GET | `/v1/scenarios/{id}/versions` | 새 버전 저장·버전 목록 |
 | GET | `/v1/scenarios/{id}/versions/{n}` | 특정 버전 조회 |
-| POST / GET | `/v1/analyses` | 분석 등록 / 이력 목록 |
-| GET | `/v1/analyses/{id}` | 실행 상태 및 완료 결과 |
-| GET | `/v1/analyses/{id}/events` | SSE 실시간 이벤트와 재생 |
-| GET | `/v1/analyses/{id}/report` | 완료 리포트 |
-| GET | `/v1/analyses/{id}/export` | 입력 스냅샷·결과·리포트 JSON 다운로드 |
-| PUT | `/v1/dashboard-history/{id}/revisions/{n}` | FE 분석 이력 및 사용자가 수정한 비용표 저장 |
-| GET | `/v1/dashboard-history/{id}` · `/v1/dashboard-history/{id}/report.pdf` | 선택한 이력 복원 · 한글 PDF 다운로드. `?revision=n` 지원 |
-| POST | `/v1/analyses/{id}/cancel` | 대기/실행 중 작업 취소 |
-| POST | `/v1/analyses/{id}/retry` | 실패/취소 작업 재시도 |
+| POST / GET | `/v1/analyses` | 분석 등록·이력 목록 |
+| GET | `/v1/analyses/{id}` | 상태 및 결과 |
+| GET | `/v1/analyses/{id}/events` | SSE 이벤트 |
+| GET | `/v1/analyses/{id}/report` | 리포트 |
+| GET | `/v1/analyses/{id}/export` | JSON 내보내기 |
+| POST | `/v1/analyses/{id}/cancel` | 취소 |
+| POST | `/v1/analyses/{id}/retry` | 재시도 |
+| POST / GET | `/v1/uploads` | CSV 업로드·목록 |
+| GET | `/v1/uploads/{id}` | 업로드 미리보기 |
+| POST | `/v1/uploads/{id}/scenarios` | 업로드를 시나리오로 저장 |
+| POST | `/api/inspect-documents` | PDF 비용 항목 검사 |
+| PUT | `/v1/dashboard-history/{id}/revisions/{n}` | 대시보드 이력 저장 |
+| GET | `/v1/dashboard-history/{id}` | 이력 복원 |
+| GET | `/v1/dashboard-history/{id}/report.pdf` | PDF 리포트 다운로드 |
 
-목록은 `limit`(최대 200), `offset`으로 조회합니다. 요청과 최종 Agent 결과 크기는 각각 최대 2MiB입니다. 분석 등록에만 `Idempotency-Key`가 필수입니다. 동일한 키·요청은 같은 분석을 반환하며, 다른 요청을 같은 키로 보내면 409입니다. Agent revision이 바뀌면 새 키로 분석을 등록하세요.
+## 기술 스택
 
-시나리오의 바깥 형식은 `{name, inputs}`입니다. `inputs`는 JSON 객체로 보존하며 비용·성능 의미 검사는 BE 1/데이터 담당이 수행합니다. 새 버전은 `{scenario, expected_version}`으로 저장하고 동시 수정 충돌은 409를 반환합니다. 이전 버전과 분석 스냅샷은 수정하지 않습니다.
+FastAPI · SQLAlchemy · Alembic · SQLite(기본) / PostgreSQL(선택) · reportlab · Poppler
 
-## DB와 비동기 처리
+## 구성
 
-- SQLAlchemy + Alembic 사용, 기본 SQLite. PostgreSQL 드라이버는 선택 설치.
-- `presets`, `scenarios`, `scenario_versions`, `analysis_runs`, `analysis_events`, `reports` 테이블.
-- 시작 시 소형·중형·대형 Preset을 없는 경우에만 추가합니다. 기존 Preset을 덮어쓰지 않습니다.
-- API는 작업을 DB에 등록하고 워커가 가져가 실행합니다. PostgreSQL에서는 `FOR UPDATE SKIP LOCKED`를 사용합니다.
-- 워커가 주기적으로 실행 소유권을 갱신합니다. 종료·중단으로 임대가 만료되면 다른 워커가 회수합니다.
-- 취소 시 소유권을 무효화하여 늦게 도착한 결과의 저장을 막습니다.
-- 정상 종료 시 실행 중 작업을 다시 대기 상태로 돌립니다. 강제 종료 시 임대 만료 후 회수합니다.
-- 예외/시간 초과는 `failed`이며 명시적 재시도가 필요합니다. 중단 작업 회수와 재시도에는 공통 시도 한도를 적용합니다.
-- Agent 버전이 다른 워커가 작업을 처리하면 실패로 표시합니다. API와 워커의 revision을 일치시키세요.
-
-## API / 워커 분리 실행
-
-기본 모의 테스트는 API 프로세스 안에서 워커를 실행합니다. BE 1의 실제 Agent를 연결할 때는 프로세스를 분리해 사용하세요. 두 터미널은 같은 프로젝트 폴더와 같은 DB 설정을 사용합니다.
-
-```powershell
-# 초기화
-.\.venv\Scripts\python.exe -m be2_backend.cli init
-
-# 터미널 A: API
-$env:BE2_INLINE_WORKER="false"
-.\.venv\Scripts\python.exe -m be2_backend.cli serve
-
-# 터미널 B: 워커
-.\.venv\Scripts\python.exe -m be2_backend.worker
-```
-
-Linux에서는 `BE2_INLINE_WORKER=false .venv/bin/python -m be2_backend.cli serve`와 `.venv/bin/python -m be2_backend.worker`를 별도로 실행합니다. SQLite 상대 경로는 작업 폴더에 따라 달라지므로 다른 폴더에서 실행하면 절대 경로 DB URL을 지정하세요.
-
-PostgreSQL은 `pip install -e ".[postgres]"` 후 `BE2_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST/DB`를 설정하고 `init`을 실행합니다. 실제 PostgreSQL 통합 검증은 이 전달본에서 수행하지 않았습니다.
-
-## 설정
-
-`.env.example`을 `.env`로 복사하거나 환경변수로 지정합니다.
-
-| 설정 | 기본값 |
+| 파일 | 역할 |
 |---|---|
-| `BE2_DATABASE_URL` | `sqlite:///./be2.db` |
-| `BE2_INLINE_WORKER` | `true` |
-| `BE2_POLL_SECONDS` | `0.2` |
-| `BE2_LEASE_SECONDS` | `30` |
-| `BE2_JOB_TIMEOUT_SECONDS` | `120` |
-| `BE2_MAX_ATTEMPTS` | `3` |
-| `BE2_AGENT_FACTORY` | `be2_backend.agent:MockAgent` |
-| `BE2_AGENT_REVISION` | `mock-v1` |
-| `BE2_CORS_ORIGINS` | 비어 있음. 예: `http://localhost:5173` |
-
-
-## 테스트
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe scripts\smoke_processes.py
-```
-
-두 번째 명령은 임시 DB를 사용하여 API와 워커를 실제 별도 프로세스로 시작하고 등록·처리·SSE·다운로드를 확인합니다. 사용자 DB를 변경하지 않습니다.
-
-## 담당 파일
-
-| 파일 | BE 2에서 수정할 부분 |
-|---|---|
-| `api.py` | API·조회·SSE·CORS·요청 크기 제한 |
-| `db.py`, `migrations/` | 저장 모델과 DB 스키마 변경 |
-| `repository.py` | 저장 트랜잭션·중복 요청·상태 전환·실행 소유권 |
-| `worker.py` | Agent 실행·타임아웃·임대 갱신·결과 저장 |
-| `domain.py`, `contracts.py` | BE 1 및 프론트와 합의할 데이터 계약 |
-| `agent.py` | 연결 인터페이스와 테스트 전용 MockAgent |
-| `presets.py` | 초기 Preset 데이터 |
-| `config.py`, `cli.py` | 실행 설정과 로컬 실행기 |
+| `api.py` | API 라우팅, SSE, CORS, 요청 크기 제한 |
+| `db.py`, `migrations/` | DB 모델과 스키마 |
+| `repository.py` | 트랜잭션, 중복 요청, 상태 전환, 실행 소유권 |
+| `worker.py` | Agent 실행, 타임아웃, 임대 갱신 |
+| `agent.py` | Agent 연결 인터페이스와 MockAgent |
+| `domain.py`, `contracts.py` | 데이터 계약 |
+| `uploads.py` | CSV 업로드 |
+| `inspection.py` | PDF 비용 항목 검사 |
+| `dashboard.py`, `dashboard_pdf.py` | 대시보드 이력과 PDF 리포트 |
+| `presets.py`, `config.py`, `cli.py` | 초기 데이터, 설정, 실행기 |
 
 현재 API는 이전 통합 백엔드의 입력 계약과 다릅니다. 기존 프론트를 그대로 붙이지 말고 제공한 OpenAPI와 예제를 기준으로 연결하세요.

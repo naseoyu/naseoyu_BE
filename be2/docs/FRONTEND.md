@@ -69,3 +69,48 @@ FE가 함께 보내는 ID·페이지 수·사양은 문서 근거로 사용하�
 첫 일치 행과 파일명을 반환합니다. 이미지 속 표, 미등록 표현, 줄바꿈으로 나뉜 항목은 놓칠 수 있습니다.
 금액 검증이나 시장 추정은 수행하지 않으며 `estimatedValue`는 "-"입니다.
 이 검사 결과를 금액으로 합산하지 마세요. PDF와 검사 결과는 이 경로에서 DB에 저장하지 않습니다.
+
+### 25개 비용 항목의 기간별 예측표
+
+FE `c907970`의 대시보드는 `CustomAnalysisResult.forecast25Data`를 읽습니다.
+BE2 워커는 BE1 어댑터가 같은 형태로 제공한 선택 필드 `forecast25Data`를 분석 이력에 보존합니다.
+`GET /v1/analyses/{id}` 및 `/export`의 `result.forecast25Data`에서 읽을 수 있습니다.
+기간은 `yMinus1`, `y0`, `yPlus1`부터 `yPlus4` 순이며, 행 키는 문자열 `1`부터 `25`까지입니다.
+각 셀은 원 단위 정수입니다. 해당 값이 없는 셀을 0원으로 채우지 마세요.
+완전한 표를 제공할 수 없는 어댑터는 필드를 생략할 수 있습니다.
+기존 모의 어댑터도 이 필드를 생략합니다. FE의 `POST /api/analyze` 및 `/api/chat`은
+계속 FE Express가 처리합니다. BE2 이력을 화면에 표시하려면 해당 분석 ID로 조회한 결과를 연결해야 합니다.
+
+### 대시보드 이력 저장과 PDF 다운로드
+
+FE `c907970`의 `AnalysisHistoryEntry`를 BE2 DB에 버전별로 저장할 수 있습니다. Express에서 분석한 결과와 요약 없이 열린 화면(`result: null`) 모두 지원합니다. 이 기록을 저장해도 계산 워커는 실행되지 않습니다. 최신 스키마는 `be2 init`으로 적용합니다.
+
+| 동작 | 경로 | 처리 |
+| --- | --- | --- |
+| 저장 | `PUT /v1/dashboard-history/{historyId}/revisions/{revision}` | 최초 버전은 1. 새 버전은 201, 같은 버전·같은 내용 재전송은 200. 버전 누락이나 다른 내용과의 충돌은 409 |
+| 복원 | `GET /v1/dashboard-history/{historyId}` | 최신 저장본. `?revision=1`처럼 버전을 지정해 과거 이력을 조회 |
+| 보고서 | `GET /v1/dashboard-history/{historyId}/report.pdf?revision=1` | 해당 버전의 한글 PDF 첨부 파일. 없는 이력이나 버전은 404 |
+
+FE 연동 지점은 `App.tsx`의 분석 완료·이력 복원, `CostForecastSection.tsx`의 편집 완료, `DashboardPreviewPage.tsx`의 다운로드 버튼입니다. FE 서버에서 `/v1/dashboard-history/`를 BE2로 전달하세요. 현행 FE의 버튼은 다운로드 알림만 표시합니다.
+
+```javascript
+// 최초 저장 전 생성한 UUID를 entry.id와 함께 보관합니다. 다른 분석에는 별도 UUID를 사용합니다.
+async function saveHistory(historyId, revision, entry, edits) {
+  const documents = entry.documents.map(({ base64Data, ...metadata }) => metadata);
+  const snapshot = { entry: { ...entry, documents }, edits };
+  const url = `/v1/dashboard-history/${historyId}`;
+  const res = await fetch(`${url}/revisions/${revision}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(snapshot),
+  });
+  if (!res.ok) throw new Error(`이력 저장 실패 (${res.status})`);
+  return `${url}/report.pdf?revision=${revision}`; // 다운로드 버튼의 href
+}
+```
+
+편집본 예시는 `edits: {cells: {"1": {y0: 0, yPlus1: 75000}}, periods: []}`입니다. 매 버전에 해당 분석의 누적 편집값을 보냅니다. 셀 키는 FE의 25개 행과 6개 기간을 사용하며, 값은 원 단위 정수입니다. 기간을 편집하면 변경한 기간의 `key, label, startDate, endDate, months`를 보냅니다. 복원할 때는 선택한 이력의 추출표 또는 FE 기본 예시표에 해당 이력의 편집값만 적용합니다. 저장 충돌 시 최신 버전을 조회해 사용자 변경을 비교합니다.
+
+보고서는 문서 이름·분석 조건·저장된 요약과 권고·비용표를 담습니다. FE가 추출표를 제공하지 않은 경우 예시 금액을 생략합니다. 직접 입력한 금액에는 별표를 붙입니다. FE가 추출할 때 빈 값을 0으로 변환할 수 있으므로 추출표만으로 실제 0원과 누락을 구별할 수 없습니다. 이력 API는 PDF 원문의 `base64Data`를 받지 않습니다. 공용 서비스의 계정별 접근 제어는 별도 연동이 필요합니다.
+
+PDF 사전 검사기는 대시보드의 `감가상각비_GPU_System`, `외주용역비_NW운영` 등 표에 쓰이는 명칭도 11대 검사 항목에 대응시킵니다. 보고서의 한글 글꼴은 패키지에 포함한 나눔고딕을 사용합니다. [글꼴 원본 및 라이선스](https://github.com/google/fonts/tree/main/ofl/nanumgothic)

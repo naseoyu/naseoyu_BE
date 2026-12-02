@@ -101,12 +101,14 @@ def create_app(settings=None, database=None):
                   description='BE 2: API · DB · 비동기 작업 · SSE. 기본 Agent는 비용을 계산하지 않는 모의 구현입니다.')
     app.state.database, app.state.settings = database, settings
     from .uploads import router as upload_router
+    from .dashboard import router as dashboard_router
     app.include_router(upload_router(database))
+    app.include_router(dashboard_router(database))
     app.include_router(inspection.router)
     app.add_middleware(BodyLimit)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in settings.cors_origins.split(',') if x.strip()],
-                           allow_methods=['GET','POST'], allow_headers=['Content-Type','Idempotency-Key','Last-Event-ID'])
+                           allow_methods=['GET','POST','PUT'], allow_headers=['Content-Type','Idempotency-Key','Last-Event-ID'])
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(_request, exc):

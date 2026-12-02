@@ -120,7 +120,6 @@ PostgreSQL은 `pip install -e ".[postgres]"` 후 `BE2_DATABASE_URL=postgresql+ps
 | `BE2_AGENT_REVISION` | `mock-v1` |
 | `BE2_CORS_ORIGINS` | 비어 있음. 예: `http://localhost:5173` |
 
-BE 1 연결 규약은 `docs/BE1_HANDOFF.md`, 프론트 SSE 규약은 `docs/FRONTEND.md`, 테스트 결과는 `docs/VERIFICATION.md`를 확인하세요.
 
 ## 테스트
 

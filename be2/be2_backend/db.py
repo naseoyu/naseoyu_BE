@@ -69,6 +69,13 @@ class ReportRecord(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
+class DashboardRevision(Base):
+    __tablename__ = 'dashboard_revisions'
+    history_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
 class Preset(Base):
     __tablename__ = 'presets'
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -115,7 +122,7 @@ class Database:
     def check_schema(self):
         with self.engine.connect() as connection:
             version = connection.scalar(text('SELECT version_num FROM alembic_version'))
-        if version != 'be2_0002':
+        if version != 'be2_0003':
             raise RuntimeError('먼저 be2 init으로 DB 스키마를 갱신하세요')
 
     @contextmanager

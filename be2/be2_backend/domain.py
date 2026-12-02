@@ -1,5 +1,6 @@
 """BE2 validates the transport contract; BE1 owns domain calculations."""
-from typing import Literal
+from datetime import date
+from typing import Annotated, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator, field_validator
 
 class Model(BaseModel):
@@ -53,6 +54,41 @@ class Recommendation(Model):
     title: str = Field(min_length=1,max_length=200)
     details: dict[str,JsonValue] = Field(default_factory=dict)
 
+ForecastKey = Literal['yMinus1', 'y0', 'yPlus1', 'yPlus2', 'yPlus3', 'yPlus4']
+WonAmount = Annotated[int, Field(strict=True, ge=0, le=9007199254740991)]
+
+
+class ForecastPeriod(Model):
+    key: ForecastKey
+    label: str = Field(min_length=1)
+    startDate: date
+    endDate: date
+    months: int = Field(strict=True, ge=0)
+
+    @model_validator(mode='after')
+    def chronological(self):
+        if self.endDate < self.startDate:
+            raise ValueError('endDate precedes startDate')
+        return self
+
+
+class Forecast25Data(Model):
+    hasExtractedForecast: bool = Field(strict=True)
+    periods: list[ForecastPeriod] = Field(min_length=6, max_length=6)
+    matrix: dict[str, dict[ForecastKey, WonAmount]]
+
+    @model_validator(mode='after')
+    def check_layout(self):
+        keys = get_args(ForecastKey)
+        if tuple(period.key for period in self.periods) != keys:
+            raise ValueError('forecast periods must run from yMinus1 through yPlus4')
+        if self.matrix.keys() != {str(i) for i in range(1, 26)}:
+            raise ValueError('forecast matrix must contain item numbers 1 through 25')
+        if any(row.keys() != set(keys) for row in self.matrix.values()):
+            raise ValueError('each forecast item must include all six period amounts')
+        return self
+
+
 class AgentResult(Model):
     schema_version: Literal['be2.v1'] = 'be2.v1'
     provider: str = Field(min_length=1,max_length=100)
@@ -62,3 +98,4 @@ class AgentResult(Model):
     recommendations: list[Recommendation] = Field(default_factory=list,max_length=100)
     report: Report
     metadata: dict[str,JsonValue] = Field(default_factory=dict)
+    forecast25Data: Forecast25Data | None = Field(default=None, exclude_if=lambda value: value is None)

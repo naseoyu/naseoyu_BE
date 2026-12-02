@@ -200,6 +200,243 @@
         }
       }
     },
+    "/v1/dashboard-history/{history_id}/revisions/{revision}": {
+      "put": {
+        "tags": [
+          "dashboard history"
+        ],
+        "summary": "Save History Revision",
+        "operationId": "save_history_revision_v1_dashboard_history__history_id__revisions__revision__put",
+        "parameters": [
+          {
+            "name": "history_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "History Id"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Revision"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardSnapshot"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRevision"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryValidationError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRevision"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryError"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          }
+        }
+      }
+    },
+    "/v1/dashboard-history/{history_id}": {
+      "get": {
+        "tags": [
+          "dashboard history"
+        ],
+        "summary": "Get History Revision",
+        "operationId": "get_history_revision_v1_dashboard_history__history_id__get",
+        "parameters": [
+          {
+            "name": "history_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "History Id"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRevision"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryValidationError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/v1/dashboard-history/{history_id}/report.pdf": {
+      "get": {
+        "tags": [
+          "dashboard history"
+        ],
+        "summary": "Download Dashboard Report",
+        "operationId": "download_dashboard_report_v1_dashboard_history__history_id__report_pdf_get",
+        "parameters": [
+          {
+            "name": "history_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "History Id"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryValidationError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/inspect-documents": {
       "post": {
         "summary": "Inspect Documents",
@@ -1117,6 +1354,16 @@
             },
             "type": "object",
             "title": "Metadata"
+          },
+          "forecast25Data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Forecast25Data"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1128,6 +1375,93 @@
           "report"
         ],
         "title": "AgentResult"
+      },
+      "AidcSpecs": {
+        "properties": {
+          "commencementDate": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Commencementdate"
+          },
+          "usageDuration": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Usageduration"
+          },
+          "usageEndDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usageenddate"
+          },
+          "gpuSystemType": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Gpusystemtype"
+          },
+          "gpuConfig": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpuconfig"
+          },
+          "gpuCoolingType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpucoolingtype"
+          },
+          "storageCapacity": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Storagecapacity"
+          },
+          "storagePerGpuRequirement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storagepergpurequirement"
+          },
+          "diaBandwidth": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Diabandwidth"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "commencementDate",
+          "usageDuration",
+          "gpuSystemType",
+          "storageCapacity",
+          "diaBandwidth"
+        ],
+        "title": "AidcSpecs"
       },
       "AnalysisCreate": {
         "properties": {
@@ -1175,6 +1509,22 @@
         ],
         "title": "Body_upload_v1_uploads_post"
       },
+      "DashboardSnapshot": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/HistoryEntry"
+          },
+          "edits": {
+            "$ref": "#/components/schemas/ForecastEdits"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entry"
+        ],
+        "title": "DashboardSnapshot"
+      },
       "Document": {
         "properties": {
           "name": {
@@ -1217,6 +1567,176 @@
         ],
         "title": "Document"
       },
+      "DocumentInsight": {
+        "properties": {
+          "documentName": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Documentname"
+          },
+          "detectedFocus": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Detectedfocus"
+          },
+          "keyFindings": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Keyfindings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "documentName",
+          "detectedFocus",
+          "keyFindings"
+        ],
+        "title": "DocumentInsight"
+      },
+      "DocumentMetadata": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "originalFileName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Originalfilename"
+          },
+          "isCustomTitle": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iscustomtitle"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Sizebytes"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Uploadedat"
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Pagecount"
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "local_upload",
+              "preset_sample"
+            ],
+            "title": "Sourcetype"
+          },
+          "documentSummary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentsummary"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "sizeBytes",
+          "uploadedAt",
+          "pageCount",
+          "sourceType"
+        ],
+        "title": "DocumentMetadata"
+      },
+      "EditedPeriod": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "yMinus1",
+              "y0",
+              "yPlus1",
+              "yPlus2",
+              "yPlus3",
+              "yPlus4"
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Label"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Enddate"
+          },
+          "months": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "startDate",
+          "endDate",
+          "months"
+        ],
+        "title": "EditedPeriod"
+      },
       "ErrorResponse": {
         "properties": {
           "error": {
@@ -1235,6 +1755,271 @@
         ],
         "title": "ErrorResponse"
       },
+      "Forecast25Data": {
+        "properties": {
+          "hasExtractedForecast": {
+            "type": "boolean",
+            "title": "Hasextractedforecast"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastPeriod"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 6,
+            "title": "Periods"
+          },
+          "matrix": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer",
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0
+              },
+              "propertyNames": {
+                "enum": [
+                  "yMinus1",
+                  "y0",
+                  "yPlus1",
+                  "yPlus2",
+                  "yPlus3",
+                  "yPlus4"
+                ]
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Matrix"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hasExtractedForecast",
+          "periods",
+          "matrix"
+        ],
+        "title": "Forecast25Data"
+      },
+      "ForecastEdits": {
+        "properties": {
+          "cells": {
+            "patternProperties": {
+              "^(?:[1-9]|1[0-9]|2[0-5])$": {
+                "additionalProperties": {
+                  "type": "integer",
+                  "maximum": 9007199254740991.0,
+                  "minimum": 0.0
+                },
+                "propertyNames": {
+                  "enum": [
+                    "yMinus1",
+                    "y0",
+                    "yPlus1",
+                    "yPlus2",
+                    "yPlus3",
+                    "yPlus4"
+                  ]
+                },
+                "type": "object",
+                "minProperties": 1
+              }
+            },
+            "propertyNames": {
+              "maxLength": 16000
+            },
+            "type": "object",
+            "title": "Cells"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/EditedPeriod"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Periods"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ForecastEdits"
+      },
+      "ForecastPeriod": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "yMinus1",
+              "y0",
+              "yPlus1",
+              "yPlus2",
+              "yPlus3",
+              "yPlus4"
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Label"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date",
+            "title": "Enddate"
+          },
+          "months": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "startDate",
+          "endDate",
+          "months"
+        ],
+        "title": "ForecastPeriod"
+      },
+      "FrontendRecommendation": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Title"
+          },
+          "impactEstimate": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Impactestimate"
+          },
+          "actionDetail": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Actiondetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "impactEstimate",
+          "actionDetail"
+        ],
+        "title": "FrontendRecommendation"
+      },
+      "FrontendResult": {
+        "properties": {
+          "appliedScopeLabel": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Appliedscopelabel"
+          },
+          "executiveSummary": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Executivesummary"
+          },
+          "keyMetrics": {
+            "items": {
+              "$ref": "#/components/schemas/KeyMetric"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Keymetrics"
+          },
+          "highlightedItemNumbers": {
+            "items": {
+              "type": "integer",
+              "maximum": 11.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 11,
+            "title": "Highlighteditemnumbers"
+          },
+          "itemInsights": {
+            "items": {
+              "$ref": "#/components/schemas/ItemInsight"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Iteminsights"
+          },
+          "documentInsights": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentInsight"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Documentinsights"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/FrontendRecommendation"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Recommendations"
+          },
+          "forecast25Data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Forecast25Data"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generatedat"
+          },
+          "modelUsed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelused"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "appliedScopeLabel",
+          "executiveSummary",
+          "keyMetrics",
+          "highlightedItemNumbers",
+          "itemInsights",
+          "documentInsights",
+          "recommendations"
+        ],
+        "title": "FrontendResult"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1247,6 +2032,194 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HistoryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "runKey": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Runkey"
+          },
+          "sequenceNumber": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Sequencenumber"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "memo": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Memo"
+          },
+          "analysisRequest": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Analysisrequest"
+          },
+          "timeframe": {
+            "type": "string",
+            "enum": [
+              "all",
+              "1y",
+              "3y",
+              "5y"
+            ],
+            "title": "Timeframe"
+          },
+          "focusArea": {
+            "type": "string",
+            "enum": [
+              "all",
+              "power",
+              "depreciation",
+              "opex_only",
+              "maintenance"
+            ],
+            "title": "Focusarea"
+          },
+          "aidcSpecs": {
+            "$ref": "#/components/schemas/AidcSpecs"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentMetadata"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Documents"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrontendResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "isAdditional": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isadditional"
+          },
+          "addedDocCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Addeddoccount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "runKey",
+          "sequenceNumber",
+          "title",
+          "memo",
+          "analysisRequest",
+          "timeframe",
+          "focusArea",
+          "aidcSpecs",
+          "documents",
+          "result",
+          "createdAt"
+        ],
+        "title": "HistoryEntry"
+      },
+      "HistoryError": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "HistoryError"
+      },
+      "HistoryValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/InputIssue"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "HistoryValidationError"
+      },
+      "InputIssue": {
+        "properties": {
+          "location": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "location",
+          "message",
+          "type"
+        ],
+        "title": "InputIssue"
       },
       "InspectionItem": {
         "properties": {
@@ -1330,7 +2303,62 @@
         ],
         "title": "InspectionResult"
       },
+      "ItemInsight": {
+        "properties": {
+          "itemNumber": {
+            "type": "integer",
+            "maximum": 11.0,
+            "minimum": 1.0,
+            "title": "Itemnumber"
+          },
+          "focusNote": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Focusnote"
+          },
+          "priority": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Priority"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "itemNumber",
+          "focusNote",
+          "priority"
+        ],
+        "title": "ItemInsight"
+      },
       "JsonValue": {},
+      "KeyMetric": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Value"
+          },
+          "context": {
+            "type": "string",
+            "maxLength": 16000,
+            "title": "Context"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "value",
+          "context"
+        ],
+        "title": "KeyMetric"
+      },
       "PresetOut": {
         "properties": {
           "id": {
@@ -1662,6 +2690,30 @@
           "adapter_revision"
         ],
         "title": "RunSummary"
+      },
+      "SavedRevision": {
+        "properties": {
+          "historyId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Historyid"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/DashboardSnapshot"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "historyId",
+          "revision",
+          "snapshot"
+        ],
+        "title": "SavedRevision"
       },
       "Scenario": {
         "properties": {

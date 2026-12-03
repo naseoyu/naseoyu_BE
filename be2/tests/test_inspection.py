@@ -90,3 +90,30 @@ def test_frontend_forecast_labels_match_the_correct_inspection_items():
     found = {item['itemNumber']: item['detectedValue'] for item in result.json()['items']
              if item['existsInDocument']}
     assert found == dict(enumerate(rows, 3))
+
+
+def test_missing_cost_choices_aggregate_files_without_assuming_values(monkeypatch):
+    async def extracted(document):
+        return {'first.pdf': '전력료 0원\n수선유지비\n상수도 식수 0원',
+                'second.pdf': '감가상각비_GPU_System 10원\n수선유지비_전원설비 25원'}[document.name]
+
+    monkeypatch.setattr(inspection, 'extract', extracted)
+    result = post([{**doc(b'x'), 'name': name} for name in ('first.pdf', 'second.pdf')]).json()
+    rows = result['costItems']
+    assert [row['itemNumber'] for row in rows] == list(range(1, 26))
+    assert [row['itemNumber'] for row in rows if row['existsInDocument']] == [1, 4, 6, 15]
+    assert rows[0]['evidence'] == '전력료 0원'
+    assert rows[14]['sourceFileName'] == 'second.pdf'
+    for row in rows:
+        if row['existsInDocument']:
+            assert row['choices'] == []
+        else:
+            assert row['choices'] == ['blank', 'recommended']
+            assert row['evidence'] is row['sourceFileName'] is None
+
+
+def test_each_detailed_label_matches_only_its_own_row():
+    for number, name in enumerate(inspection.ITEM_NAMES, 1):
+        found = {}
+        inspection.find_evidence(name, '표.pdf', found, inspection.COST_ALIASES)
+        assert list(found) == [number]

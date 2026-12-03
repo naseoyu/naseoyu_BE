@@ -25,6 +25,10 @@ def backend(tmp_path):
     db.migrate()
     settings = Settings(database_url=db.url, inline_worker=False, _env_file=None)
     with TestClient(create_app(settings, db)) as client:
+        credentials = {'username': '테스트', 'password': 'example passphrase'}
+        assert client.post('/v1/auth/register', json=credentials).status_code == 201
+        token = client.post('/v1/auth/login', json=credentials).json()['access_token']
+        client.headers['Authorization'] = 'Bearer ' + token
         yield client, db
 
 
@@ -69,6 +73,7 @@ def test_isolated_revisions_retry_and_fresh_database_connection(backend):
 
     reopened = Database(db.url)
     with TestClient(create_app(Settings(database_url=db.url, inline_worker=False), reopened)) as fresh:
+        fresh.headers['Authorization'] = client.headers['Authorization']
         assert fresh.get(url).json()['snapshot'] == edited
     with db.session() as session:
         assert session.scalar(select(func.count()).select_from(Run)) == 0
@@ -157,7 +162,7 @@ def test_documented_history_error_responses(backend):
     schema = client.get('/openapi.json').json()
     base = '/v1/dashboard-history/{history_id}'
     put = schema['paths'][base+'/revisions/{revision}']['put']['responses']
-    assert set(put) == {'200', '201', '409', '413', '422'}
+    assert set(put) == {'200', '201', '401', '404', '409', '413', '422'}
     for endpoint in (base, base+'/report.pdf'):
         assert '404' in schema['paths'][endpoint]['get']['responses']
     error = client.put(url+'/revisions/1', json={}).json()
@@ -222,3 +227,88 @@ def test_upgrade_keeps_previous_data(tmp_path):
     with db.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT name FROM scenarios WHERE id='existing'").scalar_one() == '보존'
     db.engine.dispose()
+
+
+def test_history_selection_and_pinned_comparison(backend):
+    client, _ = backend
+    root = '/v1/dashboard-history'
+    first, second, absent = [str(uuid4()) for _ in range(3)]
+    body = example()
+    body['entry']['documents'][0]['originalFileName'] = '원본.pdf'
+    edited = deepcopy(body)
+    edited['entry'].update(title='수정', memo='추가 서류', result=forecast_result(False))
+    edited['entry']['documents'][0]['name'] = '표시 이름 변경'
+    edited['entry']['documents'].append({**body['entry']['documents'][0], 'originalFileName': '추가.pdf'})
+    for key, rev, value in [(first, 1, body), (second, 1, body), (first, 2, edited)]:
+        assert client.put(f'{root}/{key}/revisions/{rev}', json=value).status_code == 201
+    res = client.post(root+'/summaries', json={'historyIds': [second, absent, first, second]})
+    assert res.status_code == 200 and res.headers['cache-control'] == 'no-store'
+    items = res.json()['items']
+    assert [item['historyId'] for item in items] == [second, first]
+    assert res.json()['missingIds'] == [absent]
+    assert items[0]['executiveSummary'] is None
+    assert items[1]['revision'] == 2 and items[1]['memo'] == '추가 서류'
+    assert items[1]['executiveSummary'] == edited['entry']['result']['executiveSummary']
+    assert 'snapshot' not in items[1]
+    for ids in ([], [first]*31):
+        assert client.post(root+'/summaries', json={'historyIds': ids}).status_code == 422
+    pair = {'left': {'historyId': first, 'revision': 2}, 'right': {'historyId': second, 'revision': 1}}
+    res = client.post(root+'/compare', json=pair)
+    assert res.headers['cache-control'] == 'no-store'
+    assert res.json()['removedDocuments'] == ['추가.pdf'] and res.json()['addedDocuments'] == []
+    assert res.json()['left']['snapshot'] == edited
+    pair['left'], pair['right'] = pair['right'], pair['left']
+    assert client.post(root+'/compare', json=pair).json()['addedDocuments'] == ['추가.pdf']
+    pair['left'] = {'historyId': first, 'revision': 1}
+    assert client.post(root+'/compare', json=pair).json()['left']['snapshot'] == body
+    pair['left']['revision'] = 3
+    assert client.post(root+'/compare', json=pair).status_code == 404
+
+
+def test_account_isolation_logout_and_legacy(backend):
+    client, db = backend
+    url = make_url()
+    key = url.rsplit('/', 1)[1]
+    assert client.put(url+'/revisions/1', json=example()).status_code == 201
+    assert [r['historyId'] for r in client.get('/v1/dashboard-history').json()] == [key]
+    legacy = str(uuid4())
+    with db.session() as session:
+        session.add(DashboardRevision(history_id=legacy, revision=1, payload=example()))
+        session.commit()
+    assert client.get('/v1/dashboard-history/'+legacy).status_code == 404
+    assert client.put('/v1/dashboard-history/'+legacy+'/revisions/1', json=example()).status_code == 404
+    credentials = {'username': '다른계정', 'password': '  preserve spaces  '}
+    assert client.post('/v1/auth/register', json=credentials).status_code == 201
+    assert client.post('/v1/auth/register', json=credentials).status_code == 409
+    assert client.post('/v1/auth/login', json={**credentials, 'password': 'preserve spaces'}).status_code == 401
+    login = client.post('/v1/auth/login', json=credentials)
+    assert login.headers['cache-control'] == 'no-store'
+    client.headers['Authorization'] = 'Bearer ' + login.json()['access_token']
+    assert client.get('/v1/dashboard-history').json() == []
+    assert client.get(url).status_code == client.get(url+'/report.pdf').status_code == 404
+    assert client.put(url+'/revisions/1', json=example()).status_code == 404
+    assert client.put(url+'/revisions/2', json=example()).status_code == 404
+    assert client.post('/v1/dashboard-history/summaries', json={'historyIds': [key]}).json() == {
+        'items': [], 'missingIds': [key]}
+    ref = {'historyId': key, 'revision': 1}
+    assert client.post('/v1/dashboard-history/compare', json={'left': ref, 'right': ref}).status_code == 404
+    assert client.post('/v1/auth/logout').status_code == 204
+    assert client.get(url).status_code == 401
+    del client.headers['Authorization']
+    assert client.get('/v1/dashboard-history').status_code == 401
+
+
+def test_account_contract_and_expiry(backend):
+    from be2_backend.accounts import token_digest
+    from be2_backend.db import AccountSession
+    client, db = backend
+    paths = client.get('/openapi.json').json()['paths']
+    assert '409' in paths['/v1/auth/register']['post']['responses']
+    for path, operations in paths.items():
+        if path.startswith('/v1/dashboard-history'):
+            assert all('401' in operation['responses'] for operation in operations.values())
+    with db.session() as session:
+        digest = token_digest(client.headers['Authorization'].split()[1])
+        session.get(AccountSession, digest).expires_at = 0
+        session.commit()
+    assert client.get('/v1/dashboard-history').status_code == 401

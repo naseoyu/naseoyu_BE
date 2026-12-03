@@ -10,6 +10,8 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from .cost_items import ITEM_NAMES
+
 router = APIRouter()
 PATH = '/api/inspect-documents'
 BODY_BYTES = 50 * 1024**2
@@ -53,7 +55,17 @@ class InspectionItem(BaseModel):
     estimateBasis: str
 
 
+class CostRowInspection(BaseModel):
+    itemNumber: int
+    itemName: str
+    existsInDocument: bool
+    evidence: str | None
+    sourceFileName: str | None
+    choices: list[Literal['blank', 'recommended']]
+
+
 class InspectionResult(BaseModel):
+    costItems: list[CostRowInspection]
     items: list[InspectionItem]
     inspectedAt: datetime
     modelUsed: str
@@ -116,14 +128,21 @@ def normalize(text):
 NORMALIZED_ITEMS = tuple(tuple(normalize(alias) for alias in names) for names in ITEMS)
 
 
-def find_evidence(text, filename, found):
+# A general maintenance heading does not identify any of the seven detailed rows.
+DETAILED_ALIASES = {1: ITEMS[0], 2: ITEMS[1], 3: ITEMS[2], 5: ITEMS[3], 6: ITEMS[4],
+                    7: ITEMS[5], 8: ITEMS[6], 9: ITEMS[7], 11: ITEMS[8], 12: ITEMS[9]}
+COST_ALIASES = tuple(tuple({normalize(name), *(normalize(alias) for alias in DETAILED_ALIASES.get(i, ()))})
+                     for i, name in enumerate(ITEM_NAMES, 1))
+
+
+def find_evidence(text, filename, found, item_aliases):
     for line in text.splitlines():
-        if len(found) == len(ITEMS):
+        if len(found) == len(item_aliases):
             break
         normalized = normalize(line)
         if not normalized:
             continue
-        for number, aliases in enumerate(NORMALIZED_ITEMS, 1):
+        for number, aliases in enumerate(item_aliases, 1):
             if number not in found and any(alias in normalized for alias in aliases):
                 found[number] = (line.strip()[:500], filename)
 
@@ -133,10 +152,12 @@ def find_evidence(text, filename, found):
 })
 async def inspect_documents(body: InspectionRequest):
     found = {}
+    cost_found = {}
     try:
         for doc in body.documents:
             text = await extract(doc)
-            await asyncio.to_thread(find_evidence, text, doc.name, found)
+            await asyncio.to_thread(find_evidence, text, doc.name, found, NORMALIZED_ITEMS)
+            await asyncio.to_thread(find_evidence, text, doc.name, cost_found, COST_ALIASES)
     except InspectionError as exc:
         return JSONResponse({'error': str(exc), 'code': exc.code}, status_code=exc.status)
     items = []
@@ -144,4 +165,12 @@ async def inspect_documents(body: InspectionRequest):
         value, source = found.get(number, ('미기재', '검사한 텍스트에서 등록된 명칭을 찾지 못했습니다.'))
         items.append(InspectionItem(itemNumber=number, itemName=names[0], existsInDocument=number in found,
                                     detectedValue=value, estimatedValue='-', estimateBasis=source))
-    return InspectionResult(items=items, inspectedAt=datetime.now(UTC), modelUsed='local-text-match-v2')
+    cost_items = []
+    for number, name in enumerate(ITEM_NAMES, 1):
+        evidence, filename = cost_found.get(number, (None, None))
+        present = number in cost_found
+        cost_items.append(CostRowInspection(itemNumber=number, itemName=name, existsInDocument=present,
+                                            evidence=evidence, sourceFileName=filename,
+                                            choices=[] if present else ['blank', 'recommended']))
+    return InspectionResult(items=items, costItems=cost_items, inspectedAt=datetime.now(UTC),
+                            modelUsed='local-text-match-v3')

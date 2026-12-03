@@ -312,3 +312,16 @@ def test_account_contract_and_expiry(backend):
         session.get(AccountSession, digest).expires_at = 0
         session.commit()
     assert client.get('/v1/dashboard-history').status_code == 401
+
+
+def test_missing_cost_choices_round_trip_per_revision(backend):
+    client, _ = backend
+    url = make_url()
+    original = example()
+    assert client.put(url+'/revisions/1', json=original).status_code == 201
+    body = {**original, 'missingCostChoices': {'4': 'blank', '25': 'recommended'}}
+    assert client.put(url+'/revisions/2', json=body).status_code == 201
+    assert client.get(url).json()['snapshot'] == body
+    assert client.get(url+'?revision=1').json()['snapshot'] == original
+    for invalid in ({'0': 'blank'}, {'26': 'recommended'}, {'4': 0}):
+        assert client.put(url+'/revisions/3', json={**body, 'missingCostChoices': invalid}).status_code == 422

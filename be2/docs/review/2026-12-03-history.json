@@ -1,0 +1,68 @@
+{
+  "date_kst": "2026-12-03",
+  "tool": "Open Code Review v1.13.11 (0f5a284)",
+  "mode": "delegation",
+  "commands": [
+    "ocr delegate preview --from b6c1fc7 --to HEAD --format json",
+    "ocr delegate rule --from b6c1fc7 --to HEAD --format json be2/be2_backend/dashboard.py be2/docs/openapi.json"
+  ],
+  "base": "b6c1fc7139ee46f75c1b95959603091d36ac9d24",
+  "head": "e58f29bc364285036f3e81337229801463fd061f",
+  "frontend": "c907970cd6afd0561e416ceb2ed389658ea0a75c",
+  "total_files": 6,
+  "reviewed_files": [
+    {
+      "path": "be2/be2_backend/dashboard.py",
+      "status": "modified",
+      "insertions": 73,
+      "deletions": 1
+    },
+    {
+      "path": "be2/docs/openapi.json",
+      "status": "modified",
+      "insertions": 268,
+      "deletions": 0
+    }
+  ],
+  "skipped_files": [
+    {
+      "path": "be2/README.md",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "be2/be2_backend/fonts/NanumGothic-Regular.ttf",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "be2/docs/FRONTEND.md",
+      "status": "modified",
+      "insertions": 8,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "be2/tests/test_dashboard.py",
+      "status": "modified",
+      "insertions": 36,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    }
+  ],
+  "coverage_rate": "2/2 eligible (2/6 changed)",
+  "findings": [],
+  "review_notes": [
+    "Checked SQL projection and latest-revision grouping, request validation and missing IDs, immutable revision reads and document-name comparison. Compared generated OpenAPI with routes.",
+    "README, frontend contract and regression test checked separately. Font verified against previously reviewed asset.",
+    "Local usage with client-held UUIDs. Account authentication, browser-to-server integration and PostgreSQL runtime testing are outside this change."
+  ],
+  "verification": {
+    "pytest": "72 passed, 1 Starlette TestClient deprecation warning",
+    "font_sha256": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31"
+  }
+}

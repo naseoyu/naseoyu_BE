@@ -103,12 +103,15 @@ def create_app(settings=None, database=None):
     from .uploads import router as upload_router
     from .dashboard import router as dashboard_router
     app.include_router(upload_router(database))
-    app.include_router(dashboard_router(database))
+    from .accounts import account_routes
+    auth, current_session = account_routes(database)
+    app.include_router(auth)
+    app.include_router(dashboard_router(database, current_session))
     app.include_router(inspection.router)
     app.add_middleware(BodyLimit)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in settings.cors_origins.split(',') if x.strip()],
-                           allow_methods=['GET','POST','PUT'], allow_headers=['Content-Type','Idempotency-Key','Last-Event-ID'])
+                           allow_methods=['GET','POST','PUT'], allow_headers=['Content-Type','Idempotency-Key','Last-Event-ID','Authorization'])
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(_request, exc):

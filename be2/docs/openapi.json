@@ -1917,6 +1917,65 @@
         ],
         "title": "CompareRequest"
       },
+      "CostRowInspection": {
+        "properties": {
+          "itemNumber": {
+            "type": "integer",
+            "title": "Itemnumber"
+          },
+          "itemName": {
+            "type": "string",
+            "title": "Itemname"
+          },
+          "existsInDocument": {
+            "type": "boolean",
+            "title": "Existsindocument"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "sourceFileName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcefilename"
+          },
+          "choices": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "blank",
+                "recommended"
+              ]
+            },
+            "type": "array",
+            "title": "Choices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemNumber",
+          "itemName",
+          "existsInDocument",
+          "evidence",
+          "sourceFileName",
+          "choices"
+        ],
+        "title": "CostRowInspection"
+      },
       "Credentials": {
         "properties": {
           "username": {
@@ -1950,6 +2009,22 @@
           },
           "edits": {
             "$ref": "#/components/schemas/ForecastEdits"
+          },
+          "missingCostChoices": {
+            "patternProperties": {
+              "^(?:[1-9]|1[0-9]|2[0-5])$": {
+                "type": "string",
+                "enum": [
+                  "blank",
+                  "recommended"
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 16000
+            },
+            "type": "object",
+            "title": "Missingcostchoices"
           }
         },
         "additionalProperties": false,
@@ -2823,6 +2898,13 @@
       },
       "InspectionResult": {
         "properties": {
+          "costItems": {
+            "items": {
+              "$ref": "#/components/schemas/CostRowInspection"
+            },
+            "type": "array",
+            "title": "Costitems"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/InspectionItem"
@@ -2842,6 +2924,7 @@
         },
         "type": "object",
         "required": [
+          "costItems",
           "items",
           "inspectedAt",
           "modelUsed"

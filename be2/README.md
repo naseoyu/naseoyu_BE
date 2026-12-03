@@ -82,6 +82,10 @@ AI 데이터센터 비용 예측 Agent의 API·저장·비동기 실행을 담�
 | GET | `/v1/uploads/{id}` | 업로드 미리보기 |
 | POST | `/v1/uploads/{id}/scenarios` | 업로드를 시나리오로 저장 |
 | POST | `/api/inspect-documents` | PDF 비용 항목 검사 |
+| POST | `/v1/auth/register`, `/v1/auth/login`, `/v1/auth/logout` | 아이디·비밀번호 가입과 세션 관리 |
+| GET | `/v1/dashboard-history` | 로그인한 계정의 히스토리 목록 |
+| POST | `/v1/dashboard-history/summaries` | 선택한 UUID의 최신 이력 요약 조회 |
+| POST | `/v1/dashboard-history/compare` | 지정한 두 버전의 분석 결과와 추가·제외 서류 비교 |
 | PUT | `/v1/dashboard-history/{id}/revisions/{n}` | 대시보드 이력 저장 |
 | GET | `/v1/dashboard-history/{id}` | 이력 복원 |
 | GET | `/v1/dashboard-history/{id}/report.pdf` | PDF 리포트 다운로드 |

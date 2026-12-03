@@ -119,6 +119,7 @@ class ForecastEdits(FrontendModel):
 class DashboardSnapshot(FrontendModel):
     entry: HistoryEntry
     edits: ForecastEdits = Field(default_factory=ForecastEdits)
+    missingCostChoices: dict[ItemKey, Literal['blank', 'recommended']] = Field(default_factory=dict)
 
     @property
     def extracted_forecast(self) -> Forecast25Data | None:

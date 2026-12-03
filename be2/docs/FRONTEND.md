@@ -95,22 +95,32 @@ FE 연동 지점은 `App.tsx`의 분석 완료·이력 복원, `CostForecastSect
 
 ```javascript
 // 최초 저장 전 생성한 UUID를 entry.id와 함께 보관합니다. 다른 분석에는 별도 UUID를 사용합니다.
-async function saveHistory(historyId, revision, entry, edits) {
+async function saveHistory(historyId, revision, entry, edits, token) {
   const documents = entry.documents.map(({ base64Data, ...metadata }) => metadata);
   const snapshot = { entry: { ...entry, documents }, edits };
   const url = `/v1/dashboard-history/${historyId}`;
   const res = await fetch(`${url}/revisions/${revision}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(snapshot),
   });
   if (!res.ok) throw new Error(`이력 저장 실패 (${res.status})`);
-  return `${url}/report.pdf?revision=${revision}`; // 다운로드 버튼의 href
+  return `${url}/report.pdf?revision=${revision}`; // 다운로드 시 같은 인증 헤더로 fetch 후 Blob 사용
 }
 ```
 
 편집본 예시는 `edits: {cells: {"1": {y0: 0, yPlus1: 75000}}, periods: []}`입니다. 매 버전에 해당 분석의 누적 편집값을 보냅니다. 셀 키는 FE의 25개 행과 6개 기간을 사용하며, 값은 원 단위 정수입니다. 기간을 편집하면 변경한 기간의 `key, label, startDate, endDate, months`를 보냅니다. 복원할 때는 선택한 이력의 추출표 또는 FE 기본 예시표에 해당 이력의 편집값만 적용합니다. 저장 충돌 시 최신 버전을 조회해 사용자 변경을 비교합니다.
 
-보고서는 문서 이름·분석 조건·저장된 요약과 권고·비용표를 담습니다. FE가 추출표를 제공하지 않은 경우 예시 금액을 생략합니다. 직접 입력한 금액에는 별표를 붙입니다. FE가 추출할 때 빈 값을 0으로 변환할 수 있으므로 추출표만으로 실제 0원과 누락을 구별할 수 없습니다. 이력 API는 PDF 원문의 `base64Data`를 받지 않습니다. 공용 서비스의 계정별 접근 제어는 별도 연동이 필요합니다.
+보고서는 문서 이름·분석 조건·저장된 요약과 권고·비용표를 담습니다. FE가 추출표를 제공하지 않은 경우 예시 금액을 생략합니다. 직접 입력한 금액에는 별표를 붙입니다. FE가 추출할 때 빈 값을 0으로 변환할 수 있으므로 추출표만으로 실제 0원과 누락을 구별할 수 없습니다. 이력 API는 PDF 원문의 `base64Data`를 받지 않습니다. PDF 다운로드에도 로그인 토큰이 필요합니다.
 
 PDF 사전 검사기는 대시보드의 `감가상각비_GPU_System`, `외주용역비_NW운영` 등 표에 쓰이는 명칭도 11대 검사 항목에 대응시킵니다. 보고서의 한글 글꼴은 패키지에 포함한 나눔고딕을 사용합니다. [글꼴 원본 및 라이선스](https://github.com/google/fonts/tree/main/ofl/nanumgothic)
+
+### 이력 목록 복원과 A/B 비교
+
+최초 가입은 `POST /v1/auth/register`, 로그인은 `POST /v1/auth/login`에 같은 형식의 JSON `{"username":"사용자1","password":"개발용예시비밀번호"}`를 보냅니다. 아이디는 1~64자의 문자·숫자·밑줄·점·하이픈이며 대소문자를 구분합니다. 비밀번호는 8~128자이며 공백도 그대로 처리합니다. 로그인 응답의 `access_token`을 모든 이력 요청의 `Authorization: Bearer <token>` 헤더로 전달합니다. 세션 유효기간은 24시간이며 `POST /v1/auth/logout`은 해당 세션을 즉시 종료합니다.
+
+로그인 후 `GET /v1/dashboard-history?limit=30&offset=0`으로 해당 계정의 최신 이력 요약 목록을 복원합니다. 분석 순번 내림차순으로 정렬하며 한 번에 최대 100개까지 받습니다. 인증 도입 전의 이력은 소유자를 확인할 수 없어 DB에 보존하고 계정 목록과 API 접근에서 제외합니다. FE 프록시는 `/v1/auth/`와 이력 경로 모두에서 인증 헤더를 전달해야 합니다.
+
+- `POST /v1/dashboard-history/summaries`에 `{"historyIds":["<UUID>"]}`를 보냅니다. 1~30개까지 요청할 수 있습니다. `items`는 각 이력의 최신 버전 번호, 제목, 메모, 생성 시각, 순번, 분석 요약을 요청 순서로 반환합니다. 중복 UUID는 한 번만 처리하며, 저장되지 않은 UUID는 `missingIds`에 담깁니다. 분석 결과가 없으면 요약은 null입니다.
+- `POST /v1/dashboard-history/compare`에 `{"left":{"historyId":"<UUID A>","revision":1},"right":{"historyId":"<UUID B>","revision":2}}`를 보냅니다. 반환된 `left.snapshot`과 `right.snapshot`으로 상세·확대 화면을 구성합니다. 오른쪽에서 추가·제외된 서류 이름은 각각 `addedDocuments`와 `removedDocuments`에 담깁니다. FE와 동일하게 원본 파일명(없으면 표시 이름)을 비교하며, 파일 내용 변경을 판별하지 않습니다. 같은 이력의 두 버전도 비교할 수 있습니다. 어느 한 버전이라도 없으면 404입니다.
+- 비용표와 핵심 지표는 저장 당시 값을 사용합니다. 비교 요청은 BE1 계산이나 분석 워커를 실행하지 않습니다.

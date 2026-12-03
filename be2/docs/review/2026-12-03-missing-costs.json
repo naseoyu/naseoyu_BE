@@ -1,0 +1,56 @@
+{
+  "mode": "delegation",
+  "tool": "Open Code Review v1.13.11 (0f5a284)",
+  "official_docs_commit": "e3142916961c8c74e5dfcf2b83090ef9bc9deac6",
+  "base": "c4398215978a2c215cd4732484769726d3929b28",
+  "reviewed_local_commit": "7f95468910cf3ac8b9fe73c9b73dfb689016dfa0",
+  "reviewed_files": [
+    "be2/be2_backend/cost_items.py",
+    "be2/be2_backend/dashboard.py",
+    "be2/be2_backend/dashboard_pdf.py",
+    "be2/be2_backend/inspection.py",
+    "be2/docs/openapi.json"
+  ],
+  "skipped_files": [
+    {
+      "path": "be2/README.md",
+      "status": "modified",
+      "insertions": 19,
+      "deletions": 1,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "be2/docs/FRONTEND.md",
+      "status": "modified",
+      "insertions": 6,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "be2/tests/test_dashboard.py",
+      "status": "modified",
+      "insertions": 13,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "be2/tests/test_inspection.py",
+      "status": "modified",
+      "insertions": 27,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    }
+  ],
+  "total_files": 9,
+  "coverage_rate": "5 of 5 selected, 5 of 9 changed",
+  "findings": [],
+  "notes": [
+    "Compared canonical 1-25 keys, legacy 1-11 compatibility, multi-file evidence, explicit zero vs missing, optional selection map in saved versions, and generated API schema. README clarifies that a recommendation choice is not a calculated amount.",
+    "Text PDF rows matched by label or registered alias on a single extracted line. No OCR of scanned PDFs. No UI, BE1 pricing or spreadsheet changes."
+  ],
+  "tests": {
+    "targeted": "7 passed",
+    "unmodified_environment": "70 passed, 7 failed due to pre-existing missing Korean PDF font",
+    "with_previously_verified_font": "77 passed, 1 TestClient deprecation warning"
+  }
+}

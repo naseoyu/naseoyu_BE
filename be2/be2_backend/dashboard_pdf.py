@@ -12,20 +12,14 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .dashboard import DashboardSnapshot
+from .cost_items import ITEM_NAMES
 
 
 FONT = 'BE2NanumGothic'
 pdfmetrics.registerFont(TTFont(FONT, Path(__file__).with_name('fonts') / 'NanumGothic-Regular.ttf'))
 PERIODS = {'yMinus1': 'Y-1', 'y0': 'Y', 'yPlus1': 'Y+1', 'yPlus2': 'Y+2',
            'yPlus3': 'Y+3', 'yPlus4': 'Y+4'}
-ITEM_NAMES = (
-    '전력료', '인터넷전용회선서비스', '연료비_발전기', '상수도_식수', '공업용수_냉각',
-    '감가상각비_GPU_System', '감가상각비_DC구축', '감가상각비_Fit-out공사', '감가상각비_액체냉각구축',
-    '인건비_정규직', '외주용역비_시설운영', '외주용역비_NW운영', '수선유지비_건물', '수선유지비_기타',
-    '수선유지비_전원설비', '수선유지비_환경설비', '수선유지비_NW설비', '수선유지비_제조사유지보수',
-    '수선유지비_액체냉각', '소모품비_시설운영', '소모품비_NW운영', '지급수수료_센터운영',
-    '지급수수료_인증검사', '보험료', '세금과공과',
-)
+
 
 
 def paragraph(value, size=10, color='#233247'):

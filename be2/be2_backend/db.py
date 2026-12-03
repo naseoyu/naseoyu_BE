@@ -69,8 +69,24 @@ class ReportRecord(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
+class Account(Base):
+    __tablename__ = 'history_accounts'
+    username: Mapped[str] = mapped_column(String(64), primary_key=True)
+    salt: Mapped[bytes] = mapped_column(LargeBinary)
+    verifier: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class AccountSession(Base):
+    __tablename__ = 'history_sessions'
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(ForeignKey('history_accounts.username'))
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
 class DashboardRevision(Base):
     __tablename__ = 'dashboard_revisions'
+    username: Mapped[str | None] = mapped_column(ForeignKey('history_accounts.username'))
+    __table_args__ = (Index('ix_dashboard_user_history', 'username', 'history_id', 'revision'),)
     history_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     revision: Mapped[int] = mapped_column(Integer, primary_key=True)
     payload: Mapped[dict] = mapped_column(JSON)
@@ -122,7 +138,7 @@ class Database:
     def check_schema(self):
         with self.engine.connect() as connection:
             version = connection.scalar(text('SELECT version_num FROM alembic_version'))
-        if version != 'be2_0003':
+        if version != 'be2_0004':
             raise RuntimeError('먼저 be2 init으로 DB 스키마를 갱신하세요')
 
     @contextmanager

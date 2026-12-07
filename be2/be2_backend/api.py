@@ -22,6 +22,13 @@ from . import inspection
 
 Key = Annotated[str, Header(alias='Idempotency-Key', min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')]
 
+# [BE1 연동] 경로별 요청 본문 한도. BE1 업로드 미리보기(CSV/DOCX/PDF 다중 파일)는 2MiB 보다 크다.
+try:
+    from be1_agent.intake.api import PREVIEW_PATH as BE1_PREVIEW_PATH, PREVIEW_BODY_BYTES as BE1_PREVIEW_BYTES
+    PATH_BODY_LIMITS = {BE1_PREVIEW_PATH: BE1_PREVIEW_BYTES}
+except ImportError:  # BE1 패키지가 설치되지 않은 환경에서는 기존 동작 그대로
+    PATH_BODY_LIMITS = {}
+
 
 class BodyLimit:
     def __init__(self, app, limit=2*1024*1024):
@@ -31,7 +38,7 @@ class BodyLimit:
         if scope['type'] != 'http' or scope['method'] not in ('POST', 'PUT', 'PATCH'):
             return await self.app(scope, receive, send)
         is_inspection = scope["path"] == inspection.PATH
-        limit = inspection.BODY_BYTES if is_inspection else self.limit
+        limit = inspection.BODY_BYTES if is_inspection else PATH_BODY_LIMITS.get(scope["path"], self.limit)
         messages, size = [], 0
         while True:
             msg = await receive()
@@ -108,6 +115,21 @@ def create_app(settings=None, database=None):
     app.include_router(auth)
     app.include_router(dashboard_router(database, current_session))
     app.include_router(inspection.router)
+    if PATH_BODY_LIMITS:
+        # [BE1 연동] 업로드 → 누락값 추정 → 사용자 선택 확정 후 기존 시나리오·분석 큐에 등록
+        from be1_agent.intake.api import build_intake_router
+
+        def submit_confirmed(name, inputs, key):
+            from .domain import Scenario
+            with database.session() as db:
+                row = repo.store_version(db, Scenario(name=name, inputs=inputs))
+                db.commit()
+                scenario_id, version = row.scenario_id, row.version
+            return repo.submit(database, scenario_id, version, key, settings.agent_revision)
+        app.include_router(build_intake_router(submit_confirmed))
+        # [BE1 연동] FE 프롬프트 사이드바 채팅 (OpenAI, 키는 be1/.env 에만 보관)
+        from be1_agent.chat.api import build_chat_router
+        app.include_router(build_chat_router())
     app.add_middleware(BodyLimit)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in settings.cors_origins.split(',') if x.strip()],

@@ -1,0 +1,13 @@
+openai>=1.60
+pydantic>=2.6
+pandas>=2.2
+numpy>=1.26
+python-dotenv>=1.0
+python-docx>=1.1
+pypdf>=4.0
+pytest>=8.0
+# API 테스트(tests/test_intake_api.py)용 — BE2 venv 에는 이미 포함
+fastapi>=0.115
+python-multipart>=0.0.20
+httpx>=0.27
+reportlab>=4.4

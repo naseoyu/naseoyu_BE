@@ -1,0 +1,279 @@
+{
+  "datacenter_id": "MOCK-VOLATILE",
+  "currency": "KRW",
+  "amount_unit": "unit",
+  "frequency": "monthly",
+  "description": "[가상 데이터] 테스트용 합성 비용 데이터 (scenario=volatile, seed=42). 실제 데이터가 아님.",
+  "records": [
+    {
+      "month": "2024-01",
+      "electricity_cost": 11194565,
+      "gpu_depreciation": 8119932,
+      "network_cost": 1411649,
+      "cooling_water_cost": 1803970,
+      "facility_operations_cost": 2849546,
+      "maintenance_cost": 1184010
+    },
+    {
+      "month": "2024-02",
+      "electricity_cost": 10093882,
+      "gpu_depreciation": 7977241,
+      "network_cost": 1485383,
+      "cooling_water_cost": 1638625,
+      "facility_operations_cost": 3038459,
+      "maintenance_cost": 1095606
+    },
+    {
+      "month": "2024-03",
+      "electricity_cost": 11721141,
+      "gpu_depreciation": 7971314,
+      "network_cost": 1514579,
+      "cooling_water_cost": 1672612,
+      "facility_operations_cost": 3056598,
+      "maintenance_cost": 1031192
+    },
+    {
+      "month": "2024-04",
+      "electricity_cost": 16796949,
+      "gpu_depreciation": 7954429,
+      "network_cost": 1539961,
+      "cooling_water_cost": 1914258,
+      "facility_operations_cost": 3238198,
+      "maintenance_cost": 1150980
+    },
+    {
+      "month": "2024-05",
+      "electricity_cost": 10692687,
+      "gpu_depreciation": 8034495,
+      "network_cost": 1549638,
+      "cooling_water_cost": 1940150,
+      "facility_operations_cost": 3172726,
+      "maintenance_cost": 1194579
+    },
+    {
+      "month": "2024-06",
+      "electricity_cost": 11909537,
+      "gpu_depreciation": 8063222,
+      "network_cost": 1557067,
+      "cooling_water_cost": 2224288,
+      "facility_operations_cost": 3113509,
+      "maintenance_cost": 1378207
+    },
+    {
+      "month": "2024-07",
+      "electricity_cost": 13787400,
+      "gpu_depreciation": 7993619,
+      "network_cost": 1499472,
+      "cooling_water_cost": 2428517,
+      "facility_operations_cost": 3292268,
+      "maintenance_cost": 1213132
+    },
+    {
+      "month": "2024-08",
+      "electricity_cost": 13630628,
+      "gpu_depreciation": 7952951,
+      "network_cost": 1496387,
+      "cooling_water_cost": 2558030,
+      "facility_operations_cost": 2904359,
+      "maintenance_cost": 1299060
+    },
+    {
+      "month": "2024-09",
+      "electricity_cost": 13857425,
+      "gpu_depreciation": 7953829,
+      "network_cost": 1569764,
+      "cooling_water_cost": 2751208,
+      "facility_operations_cost": 2998947,
+      "maintenance_cost": 1149671
+    },
+    {
+      "month": "2024-10",
+      "electricity_cost": 12700644,
+      "gpu_depreciation": 8036433,
+      "network_cost": 1516776,
+      "cooling_water_cost": 2318126,
+      "facility_operations_cost": 2966890,
+      "maintenance_cost": 1080558
+    },
+    {
+      "month": "2024-11",
+      "electricity_cost": 18573016,
+      "gpu_depreciation": 8041622,
+      "network_cost": 1461687,
+      "cooling_water_cost": 2141763,
+      "facility_operations_cost": 3060406,
+      "maintenance_cost": 1102716
+    },
+    {
+      "month": "2024-12",
+      "electricity_cost": 13078498,
+      "gpu_depreciation": 8030417,
+      "network_cost": 1472193,
+      "cooling_water_cost": 2100071,
+      "facility_operations_cost": 2920723,
+      "maintenance_cost": 1126897
+    },
+    {
+      "month": "2025-01",
+      "electricity_cost": 12068529,
+      "gpu_depreciation": 7962731,
+      "network_cost": 1486570,
+      "cooling_water_cost": 1680700,
+      "facility_operations_cost": 3241849,
+      "maintenance_cost": 1414550
+    },
+    {
+      "month": "2025-02",
+      "electricity_cost": 12864023,
+      "gpu_depreciation": 8013001,
+      "network_cost": 1565780,
+      "cooling_water_cost": 1735183,
+      "facility_operations_cost": 3121635,
+      "maintenance_cost": 1117204
+    },
+    {
+      "month": "2025-03",
+      "electricity_cost": 16992785,
+      "gpu_depreciation": 10008168,
+      "network_cost": 1549687,
+      "cooling_water_cost": 1611038,
+      "facility_operations_cost": 2939684,
+      "maintenance_cost": 1284520
+    },
+    {
+      "month": "2025-04",
+      "electricity_cost": 11999999,
+      "gpu_depreciation": 10015308,
+      "network_cost": 1582338,
+      "cooling_water_cost": 1897317,
+      "facility_operations_cost": 3021752,
+      "maintenance_cost": 1108985
+    },
+    {
+      "month": "2025-05",
+      "electricity_cost": 13885399,
+      "gpu_depreciation": 10061000,
+      "network_cost": 1524851,
+      "cooling_water_cost": 2053697,
+      "facility_operations_cost": 3241036,
+      "maintenance_cost": 1293903
+    },
+    {
+      "month": "2025-06",
+      "electricity_cost": 13352846,
+      "gpu_depreciation": 10015652,
+      "network_cost": 1559606,
+      "cooling_water_cost": 2416263,
+      "facility_operations_cost": 3335583,
+      "maintenance_cost": 1238803
+    },
+    {
+      "month": "2025-07",
+      "electricity_cost": 15834141,
+      "gpu_depreciation": 10047524,
+      "network_cost": 1588026,
+      "cooling_water_cost": 2833739,
+      "facility_operations_cost": 3530653,
+      "maintenance_cost": 1184211
+    },
+    {
+      "month": "2025-08",
+      "electricity_cost": 15153256,
+      "gpu_depreciation": 10004731,
+      "network_cost": 1540142,
+      "cooling_water_cost": 2417491,
+      "facility_operations_cost": 3688891,
+      "maintenance_cost": 2152604
+    },
+    {
+      "month": "2025-09",
+      "electricity_cost": 14929778,
+      "gpu_depreciation": 10020238,
+      "network_cost": 1584940,
+      "cooling_water_cost": 2757700,
+      "facility_operations_cost": 3305792,
+      "maintenance_cost": 1133997
+    },
+    {
+      "month": "2025-10",
+      "electricity_cost": 14015323,
+      "gpu_depreciation": 10044190,
+      "network_cost": 1526789,
+      "cooling_water_cost": 2516188,
+      "facility_operations_cost": 3094319,
+      "maintenance_cost": 1244964
+    },
+    {
+      "month": "2025-11",
+      "electricity_cost": 15319675,
+      "gpu_depreciation": 9897999,
+      "network_cost": 1546101,
+      "cooling_water_cost": 2108501,
+      "facility_operations_cost": 2923009,
+      "maintenance_cost": 1154138
+    },
+    {
+      "month": "2025-12",
+      "electricity_cost": 13351596,
+      "gpu_depreciation": 9977623,
+      "network_cost": 1548037,
+      "cooling_water_cost": 1730144,
+      "facility_operations_cost": 3318974,
+      "maintenance_cost": 1076459
+    },
+    {
+      "month": "2026-01",
+      "electricity_cost": 12673503,
+      "gpu_depreciation": 9967074,
+      "network_cost": 1506205,
+      "cooling_water_cost": 1732389,
+      "facility_operations_cost": 3157025,
+      "maintenance_cost": 1071184
+    },
+    {
+      "month": "2026-02",
+      "electricity_cost": 12640544,
+      "gpu_depreciation": 9955279,
+      "network_cost": 1601844,
+      "cooling_water_cost": 1588844,
+      "facility_operations_cost": 3232837,
+      "maintenance_cost": 1217397
+    },
+    {
+      "month": "2026-03",
+      "electricity_cost": 13733976,
+      "gpu_depreciation": 9980740,
+      "network_cost": 1552075,
+      "cooling_water_cost": 1751760,
+      "facility_operations_cost": 3212664,
+      "maintenance_cost": 1359172
+    },
+    {
+      "month": "2026-04",
+      "electricity_cost": 14217015,
+      "gpu_depreciation": 10104646,
+      "network_cost": 1581691,
+      "cooling_water_cost": 1927945,
+      "facility_operations_cost": 3301069,
+      "maintenance_cost": 1216127
+    },
+    {
+      "month": "2026-05",
+      "electricity_cost": 15112355,
+      "gpu_depreciation": 9939392,
+      "network_cost": 1610653,
+      "cooling_water_cost": 2446674,
+      "facility_operations_cost": 3510249,
+      "maintenance_cost": 1188041
+    },
+    {
+      "month": "2026-06",
+      "electricity_cost": 15991340,
+      "gpu_depreciation": 10067779,
+      "network_cost": 1611803,
+      "cooling_water_cost": 2433532,
+      "facility_operations_cost": 3373764,
+      "maintenance_cost": 1228811
+    }
+  ]
+}

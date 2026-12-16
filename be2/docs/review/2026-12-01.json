@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-01",
+  "mode": "delegation",
+  "tool": "open-code-review v1.13.11 (0f5a284)",
+  "base": "bc3d02e6279b87f1f660af89d7bd9c062544cd7c",
+  "reviewed": "0bf4aeb64d13e2748bbff272d38bc314cb851871",
+  "frontend": "c907970cd6afd0561e416ceb2ed389658ea0a75c",
+  "scope": [
+    {
+      "path": "be2/be2_backend/domain.py",
+      "status": "modified",
+      "insertions": 38,
+      "deletions": 1
+    },
+    {
+      "path": "be2/docs/openapi.json",
+      "status": "modified",
+      "insertions": 103,
+      "deletions": 0
+    },
+    {
+      "path": "be2/pyproject.toml",
+      "status": "modified",
+      "insertions": 1,
+      "deletions": 1
+    }
+  ],
+  "excluded_and_manually_read": [
+    {
+      "path": "be2/docs/FRONTEND.md",
+      "status": "modified",
+      "insertions": 11,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "be2/tests/test_be2.py",
+      "status": "modified",
+      "insertions": 30,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    }
+  ],
+  "rule_groups": [
+    {
+      "group_id": 1,
+      "source": "system",
+      "pattern": "**/*.{py,pyi,ipynb}",
+      "files": [
+        "be2/be2_backend/domain.py"
+      ]
+    },
+    {
+      "group_id": 2,
+      "source": "system",
+      "pattern": "**/*.{json,json5,jsonc}",
+      "files": [
+        "be2/docs/openapi.json"
+      ]
+    },
+    {
+      "group_id": 3,
+      "source": "system",
+      "pattern": "default",
+      "files": [
+        "be2/pyproject.toml"
+      ]
+    }
+  ],
+  "total_files": 5,
+  "reviewed_files": 3,
+  "skipped_files": 0,
+  "coverage_rate": 1,
+  "comments": [],
+  "verified": [
+    "BE1 test adapter → worker → SQLite → detail and export retain forecast values; missing cell rejected",
+    "Legacy mock result omits optional forecast"
+  ],
+  "tests": "50 passed, 1 Starlette TestClient deprecation warning",
+  "unverified": [
+    "live FE Express integration and real calculation engine",
+    "production databases and browser UI"
+  ]
+}

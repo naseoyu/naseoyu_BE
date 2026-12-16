@@ -1,0 +1,160 @@
+"""Exercise the real team model without remote credentials."""
+from decimal import Decimal, ROUND_HALF_UP
+import io
+import time
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import select
+
+from be2_backend.api import create_app
+from be2_backend.config import Settings
+from be2_backend.db import Account, GuestProfile, Database
+from be2_backend.accounts import token_digest
+
+SPECS = dict(commencementDate='2026-10-01', usageDuration='12개월', gpuCount='12',
+             gpuSystemType='1_NVIDIA DGX H100', storageCapacity='표준형 권장 스토리지 필요량',
+             diaBandwidth='10 Gbps')
+TENANT = {**SPECS, 'marginRate': '20'}
+QUOTE = '/v1/usage/quote'
+
+
+@pytest.fixture
+def backend(tmp_path):
+    database = Database(f'sqlite:///{tmp_path / "test.db"}')
+    database.migrate()
+    with TestClient(create_app(Settings(database_url=database.url, inline_worker=False, _env_file=None),
+                               database)) as client:
+        yield client, database
+
+
+def guest(client, role):
+    response = client.post('/v1/usage/guests', json={'accountType': role})
+    assert response.status_code == 201
+    return {'Authorization': 'Bearer ' + response.json()['access_token']}
+
+
+def member(client, role):
+    credentials = dict(username='example', password=uuid4().hex)
+    assert client.post('/v1/auth/register', json=credentials).json()['accountType'] is None
+    logged = client.post('/v1/auth/login', json={**credentials, 'accountType': role})
+    assert logged.json()['accountType'] == role
+    assert client.post('/v1/auth/login', json=credentials).json()['accountType'] == role
+    return {'Authorization': 'Bearer ' + logged.json()['access_token']}
+
+
+def test_guest_lifetime_and_separation(backend):
+    c, db = backend
+    assert c.post('/v1/usage/guests', json={'accountType': 'admin'}).status_code == 422
+    headers = guest(c, 'tenant')
+    token = headers['Authorization'].split()[1]
+    assert c.get('/v1/usage/profile', headers=headers).json() == {'accountType': 'tenant'}
+    assert c.get('/v1/dashboard-history', headers=headers).status_code == 401
+    assert c.get('/v1/auth/me', headers=headers).status_code == 401
+    with db.session() as s:
+        assert s.scalar(select(Account)) is None
+        entry = s.get(GuestProfile, token_digest(token))
+        assert entry.account_type == 'tenant'
+        entry.expires_at = time.time() - 1
+        s.commit()
+    assert c.post(QUOTE, headers=headers, json=TENANT).status_code == 401
+    guest(c, 'operator')
+    with db.session() as s:
+        assert s.get(GuestProfile, token_digest(token)) is None
+
+
+@pytest.mark.parametrize('provider', [member, guest])
+def test_operator_rejects_tenant_quote(backend, provider):
+    c, _ = backend
+    assert c.post(QUOTE, json=TENANT).status_code == 401
+    assert c.post(QUOTE, headers=provider(c, 'operator'), json=TENANT).status_code == 403
+
+
+@pytest.mark.parametrize('patch', [
+    {'marginRate': None}, {'marginRate': '-1'}, {'marginRate': '1e3'}, {'marginRate': 'NaN'},
+    {'gpuCount': True}, {'gpuCount': 0}, {'gpuCount': '1.5'}, {'gpuSystemType': '1_unknown'},
+    {'diaBandwidth': '-5 Gbps'}, {'diaBandwidth':'0 Mbps'}, {'diaBandwidth': '10G 20G'},
+    {'storageCapacity': '잘못된 값'}, {'usageDuration':'61개월'}, {'usageDuration':'2년 (12개월)'},
+    {'commencementDate':'2026-09-01'}, {'commencementDate':'2026-10-12'},
+    {'amount':0}, {'gpuSystems':[{'gpuSystemType':'1_NVIDIA DGX H100','gpuCount':1}]},
+])
+def test_invalid_quote_input(backend, patch):
+    pytest.importorskip('be1_agent')
+    c, _ = backend
+    assert c.post(QUOTE, headers=guest(c, 'tenant'), json={**TENANT, **patch}).status_code == 422
+
+
+@pytest.mark.parametrize('provider', [member, guest])
+def test_tenant_quote_uses_exact_service_months(backend, provider):
+    model = pytest.importorskip('be1_agent.aidc_model')
+    from datetime import date
+    c, _ = backend
+    headers = provider(c, 'tenant')
+    result = model.compute(model.ModelInputs(date(2026,10,1), 12, 1, 12, 2, 10))
+    start = result.month_starts.index(date(2026,10,1))
+    expected = round(sum(sum(series[start:start+12]) for series in result.monthly.values()))
+    for rate in ('0', '12.5', '20'):
+        r = c.post(QUOTE, headers=headers, json={**TENANT, 'marginRate':rate, 'usageDuration':'1년 (12개월)'})
+        assert r.status_code == 200, r.text
+        q = r.json()['usageQuote']
+        assert q['baseCost'] == expected
+        assert q['markup'] == (Decimal(rate)*expected/100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+        assert q['totalFee'] == expected + q['markup']
+        assert q['usageMonths']==12 and q['accountType']=='tenant'
+    for fields in ({'gpuCount':'15'}, {'usageDuration':'6개월'}, {'diaBandwidth':'5 Gbps'}):
+        assert c.post(QUOTE, headers=headers, json={**TENANT, **fields}).json()['usageQuote']['baseCost'] != expected
+
+
+def test_no_document_history_and_pdf(backend):
+    pytest.importorskip('be1_agent')
+    pdf = pytest.importorskip('pypdf')
+    c, _ = backend
+    headers = member(c, 'tenant')
+    result = c.post(QUOTE, headers=headers, json=TENANT).json()
+    entry = dict(id=str(uuid4()), runKey=3, sequenceNumber=1, title='이용요금 분석', memo='',
+                 analysisRequest='', timeframe='all', focusArea='all', aidcSpecs=TENANT, documents=[],
+                 result=result, createdAt='2026-12-16T00:01:02Z')
+    url='/v1/dashboard-history/'+entry['id']
+    assert c.put(url+'/revisions/1',headers=headers,json={'entry':entry}).status_code==201
+    assert c.get(url,headers=headers).json()['snapshot']['entry']==entry
+    report=c.get(url+'/report.pdf', headers=headers)
+    text=''.join(p.extract_text() for p in pdf.PdfReader(io.BytesIO(report.content)).pages)
+    assert '목표 마진율' in text and '계산 미반영' not in text
+    assert f"{result['usageQuote']['totalFee']:,}" in text
+    entry['result']['usageQuote']['totalFee']=1
+    assert c.put(url+'/revisions/2',headers=headers,json={'entry':entry}).status_code==422
+
+
+def test_operator_preview_and_rejected_role(backend):
+    pytest.importorskip('be1_agent')
+    import json
+    c, _ = backend
+    def preview(headers, specs):
+        return c.post('/v1/intake/preview', headers=headers, data={'specs':json.dumps(specs)},
+                      files={'files':('test.csv','기간,전력료\n2026-10,10000\n'.encode())})
+    assert preview(guest(c,'tenant'),SPECS).status_code==403
+    for provider in (member,guest):
+        operator=provider(c,'operator')
+        assert preview(operator,TENANT).status_code==422
+        assert preview(operator,{**SPECS,'gpuSystems':[{},{}]}).status_code==422
+        response = preview(operator,SPECS)
+        assert response.status_code==201,response.text
+        assert len(response.json()['items'])==25
+
+
+def test_single_system_list_survives_quote_and_save(backend):
+    pytest.importorskip('be1_agent')
+    c, _ = backend
+    headers = member(c, 'tenant')
+    system = {k:TENANT[k] for k in ('gpuSystemType','gpuCount')}
+    priced = c.post(QUOTE, headers=headers, json={**TENANT,'gpuSystems':[system]})
+    assert priced.status_code == 200
+    specs = {**TENANT,'gpuSystems':[{'id':'sys-1', **system}]}
+    entry = dict(id=str(uuid4()), runKey=8, sequenceNumber=1, title='이용요금', memo='',
+                 analysisRequest='', timeframe='all', focusArea='all', aidcSpecs=specs, documents=[],
+                 result=priced.json(), createdAt='2026-12-16T00:01:02Z')
+    url='/v1/dashboard-history/'+entry['id']+'/revisions/'
+    assert c.put(url+'1',headers=headers,json={'entry':entry}).status_code == 201
+    specs['gpuSystems'][0]['gpuCount']='15'
+    assert c.put(url+'2',headers=headers,json={'entry':entry}).status_code == 422

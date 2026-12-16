@@ -1,0 +1,249 @@
+{
+  "date_kst": "2026-12-01",
+  "mode": "delegation",
+  "native_model_called": false,
+  "tool": "open-code-review v1.13.11 (0f5a284)",
+  "completed": true,
+  "upstream_documentation": {
+    "revision": "af97d1e87dc3ce119891b7dfa2a08cee31795efb",
+    "files": [
+      "README.md",
+      "skills/open-code-review-delegate/SKILL.md"
+    ]
+  },
+  "branch": "be2/work",
+  "remote_base_before_publication": "bc3d02e6279b87f1f660af89d7bd9c062544cd7c",
+  "previous_review_record": "be2/docs/review/2026-12-01.json",
+  "base": "af24e00fb5ca04e378d36375c929de77ba812c9c",
+  "reviewed": "c4b0b3c3682364924f836f2a2169fd847660c938",
+  "merge_base": "af24e00fb5ca04e378d36375c929de77ba812c9c",
+  "frontend": {
+    "repository": "naseoyu/naseoyu_FE",
+    "ref": "c907970cd6afd0561e416ceb2ed389658ea0a75c",
+    "sources": [
+      "README.md",
+      "src/types/cost.ts",
+      "src/App.tsx",
+      "src/pages/DashboardPreviewPage.tsx",
+      "src/components/cost/CostForecastSection.tsx",
+      "src/data/costForecastData.ts",
+      "server.ts"
+    ],
+    "observations": [
+      "The download button displays a toast. Forecast edits use shared browser storage.",
+      "The interactive preview shows history and a sample forecast even without a live model summary. Detailed and grouped views represent the same underlying forecast."
+    ]
+  },
+  "commands": [
+    "ocr delegate preview --format json --from <base> --to <reviewed>",
+    "ocr delegate rule --format json --from <base> --to <reviewed> <reviewable paths>",
+    "git diff --no-ext-diff --no-textconv --no-color <merge_base>..<reviewed> -- <path>"
+  ],
+  "summary": {
+    "total_files": 15,
+    "reviewable_files": 8,
+    "reviewed_files": 8,
+    "skipped_files": 0,
+    "coverage_rate": 1.0,
+    "excluded_files": 7,
+    "insertions": 1764,
+    "deletions": 27
+  },
+  "rules": [
+    {
+      "group_id": 1,
+      "source": "system",
+      "pattern": "**/*.{py,pyi,ipynb}",
+      "files": [
+        "be2/be2_backend/api.py",
+        "be2/be2_backend/dashboard.py",
+        "be2/be2_backend/dashboard_pdf.py",
+        "be2/be2_backend/db.py",
+        "be2/be2_backend/inspection.py",
+        "be2/be2_backend/migrations/versions/0003_dashboard_revisions.py"
+      ]
+    },
+    {
+      "group_id": 2,
+      "source": "system",
+      "pattern": "**/*.{json,json5,jsonc}",
+      "files": [
+        "be2/docs/openapi.json"
+      ]
+    },
+    {
+      "group_id": 3,
+      "source": "system",
+      "pattern": "default",
+      "files": [
+        "be2/pyproject.toml"
+      ]
+    }
+  ],
+  "reviewed_files": [
+    {
+      "path": "be2/be2_backend/api.py",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 1,
+      "status_in_review": "reviewed",
+      "context": "Router registration, PUT browser preflight and the existing global error handlers and request limit."
+    },
+    {
+      "path": "be2/be2_backend/dashboard.py",
+      "status": "added",
+      "insertions": 237,
+      "deletions": 0,
+      "status_in_review": "reviewed",
+      "context": "FE history types, bounded request, forbidden PDF bytes, sparse manual values, UUID+revision identity, replay after races, latest or exact read, immutable download."
+    },
+    {
+      "path": "be2/be2_backend/dashboard_pdf.py",
+      "status": "added",
+      "insertions": 139,
+      "deletions": 0,
+      "status_in_review": "reviewed",
+      "context": "FE row labels and period order, sample/extracted/manual provenance, explicit zero and blanks, maximum amount, pagination, KST, escaped text and Korean font."
+    },
+    {
+      "path": "be2/be2_backend/db.py",
+      "status": "modified",
+      "insertions": 8,
+      "deletions": 1,
+      "status_in_review": "reviewed",
+      "context": "Composite primary key, JSON payload, SQLite session lifecycle, upgraded schema check."
+    },
+    {
+      "path": "be2/be2_backend/inspection.py",
+      "status": "modified",
+      "insertions": 10,
+      "deletions": 10,
+      "status_in_review": "reviewed",
+      "context": "Eight actual FE labels, case/underscore normalization and original 11-item ordering; no extra estimates."
+    },
+    {
+      "path": "be2/be2_backend/migrations/versions/0003_dashboard_revisions.py",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0,
+      "status_in_review": "reviewed",
+      "context": "Migration sequenced after 0002, uniqueness, fresh schema and pre-existing rows."
+    },
+    {
+      "path": "be2/docs/openapi.json",
+      "status": "modified",
+      "insertions": 962,
+      "deletions": 13,
+      "status_in_review": "reviewed",
+      "context": "All previous path/schema names persisted, three history paths added, 44 distinct local references resolved; response schemas checked against the application."
+    },
+    {
+      "path": "be2/pyproject.toml",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 2,
+      "status_in_review": "reviewed",
+      "context": "ReportLab dependency, non-code font and license packaging and unchanged existing entry point."
+    }
+  ],
+  "outside_cli_scope": [
+    {
+      "path": "be2/README.md",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext",
+      "independent_check": "Read route overview and integration links."
+    },
+    {
+      "path": "be2/be2_backend/fonts/NanumGothic-Regular.ttf",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary",
+      "independent_check": "Binary. Verified matching wheel and source bytes; checked embedded font and Korean text with Poppler."
+    },
+    {
+      "path": "be2/be2_backend/fonts/OFL.txt",
+      "status": "added",
+      "insertions": 96,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext",
+      "independent_check": "Read OFL notice and confirmed the notice ships in the built wheel."
+    },
+    {
+      "path": "be2/docs/FRONTEND.md",
+      "status": "modified",
+      "insertions": 34,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext",
+      "independent_check": "Checked the version, sparse edits, errors and download example against endpoints and the FE call sites."
+    },
+    {
+      "path": "be2/requirements-tested.txt",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext",
+      "independent_check": "Checked the ReportLab, Pillow and charset-normalizer pins against the tested environment."
+    },
+    {
+      "path": "be2/tests/test_dashboard.py",
+      "status": "added",
+      "insertions": 224,
+      "deletions": 0,
+      "exclude_reason": "default_path",
+      "independent_check": "Read and ran history, concurrency, older SQLite upgrade, OpenAPI and Poppler assertions."
+    },
+    {
+      "path": "be2/tests/test_inspection.py",
+      "status": "modified",
+      "insertions": 23,
+      "deletions": 0,
+      "exclude_reason": "default_path",
+      "independent_check": "Read and ran the test for FE labels; text matching keeps the existing 11-item response."
+    }
+  ],
+  "initial_findings_fixed_and_reverified": [
+    {
+      "severity": "medium",
+      "category": "documentation",
+      "path": "be2/be2_backend/dashboard.py",
+      "start_line": 201,
+      "content": "New routes originally omitted error responses or documented default FastAPI 422 fields while the existing application returns location, message and type. Declared the applicable 404/409/413 responses and the real 422 envelope; regression checks inspect both the running API and its schema.",
+      "regression": "tests/test_dashboard.py::test_documented_history_error_responses"
+    },
+    {
+      "severity": "medium",
+      "category": "bug",
+      "path": "be2/be2_backend/dashboard_pdf.py",
+      "start_line": 76,
+      "content": "At 8 pt a manual maximum-safe-integer won value with its edit marker requires 96.776 pt, exceeding the original 79 pt of usable width. Changed column widths and padding to give 98 pt and tested all six adjacent amount bounding boxes.",
+      "regression": "tests/test_dashboard.py::test_adjacent_large_won_amounts_do_not_overlap_in_pdf"
+    }
+  ],
+  "open_defects_in_reviewed_diff": [],
+  "verification": {
+    "pytest": {
+      "command": "python -m pytest -q",
+      "passed": 71,
+      "failed": 0,
+      "skipped": 0,
+      "warnings": 1,
+      "warning": "Starlette TestClient deprecation"
+    },
+    "http": "Loopback Uvicorn API with SQLite, two revisions, sample and extracted FE-shaped fixtures; received both PDF attachments. Checked sample values were suppressed and compared 25 labels with the pinned FE source.",
+    "pdf": "Poppler checked rendered Korean text, provenance, blank/sample versus explicit manual zero, amount spacing, repeated page headers and embedded NanumGothic. The complete forecast fixture produces two landscape A4 pages.",
+    "packaging": "Built wheel includes the font, license, renderer and migration, byte-for-byte identical to the source.",
+    "font_sha256": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31"
+  },
+  "remaining_integration": [
+    "FE must map a history entry to a persistent UUID, persist its revision and edits, and connect the download action and proxy to the BE2 endpoint.",
+    "FE currently fills unavailable amounts with zero. FE and BE1 need to decide how to represent unknown amounts before BE2 can distinguish individual extracted zero cells from missing inputs."
+  ],
+  "unverified": [
+    "No live model/BE1 invocation, paid provider, or deployed FE-to-BE2 click-through.",
+    "Database upgrade and concurrency tested on SQLite, not PostgreSQL.",
+    "Binary font internals are outside the OCR rule set."
+  ]
+}

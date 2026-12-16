@@ -17,9 +17,28 @@ AI 데이터센터 비용 예측 Agent의 API·저장·비동기 실행을 담�
 - CSV 비용 데이터 업로드와 시나리오 연결
 - PDF 문서의 비용 항목 사전 검사
 - 25개 비용 항목의 기간별 예측표 보존
+- 운영자·사용자 계정 유형 선택과 로그인 세션 복원
 - 대시보드 이력 버전 저장과 한글 PDF 리포트 다운로드
 
 ## 구현 내용
+
+### 로그인과 계정 유형
+
+로그인 전에 `GET /v1/auth/account-types`로 **운영자**(`operator`)와 **사용자**(`tenant`)를 순서대로 조회합니다. 운영자는 데이터센터 구축·운영 비용을, 사용자는 GPU·센터 이용 요금을 분석하는 유형입니다. 두 유형 모두 본인의 대시보드 이력만 볼 수 있습니다.
+
+가입 또는 로그인할 때 아이디·비밀번호와 함께 `accountType`을 보냅니다. 유형이 없는 기존 계정은 인증에 성공한 뒤 처음 선택한 유형을 저장합니다. 기존 유형과 다르면 로그인 요청에 409를 반환합니다. 자세한 연동 방법은 [계정 API](docs/FRONTEND.md#로그인-유형-선택)를 참고하세요.
+
+기존 DB는 분리 실행 전에 `be2 init`으로 `be2_0006`까지 갱신하세요. `be2 serve`는 시작할 때 자동으로 갱신합니다. 이 API는 BE2 자체 계정용이며 Firebase 계정과 자동으로 동기화되지 않습니다.
+
+### 운영자와 이용자 분석
+
+공통 조건은 사용 시작일, 기간, GPU System 종류와 개수, 스토리지, 전용회선 대역폭입니다. GPU System의 수량 단위는 모델마다 다릅니다.
+
+- 운영자는 공통 조건과 CSV·DOCX·PDF로 25개 비용 항목을 검토합니다. 추천값 적용은 기존 확인 절차를 따릅니다.
+- 이용자는 공통 조건과 목표 마진율로 `POST /v1/usage/quote`를 호출합니다. 업로드 없이 기간 총액, 월평균, 기준 원가와 마진 금액을 받습니다.
+- 게스트는 `POST /v1/usage/guests`로 임시 유형을 선택합니다. 회원 이력에 접근할 수 없으며 현재 탭에서만 결과를 복원합니다.
+
+계산은 통합 브랜치의 BE1 패키지가 필요합니다. 로컬 테스트용 FE에는 자체 계정과 이용요금 연결이 포함되어 있습니다. [계약과 적용 가정](docs/FRONTEND.md#유형별-분석)을 함께 확인하세요.
 
 ### 시나리오와 Preset
 - 소형·중형·대형 Preset을 DB에 저장하고 조회합니다.
@@ -100,6 +119,8 @@ AI 데이터센터 비용 예측 Agent의 API·저장·비동기 실행을 담�
 | GET | `/v1/uploads/{id}` | 업로드 미리보기 |
 | POST | `/v1/uploads/{id}/scenarios` | 업로드를 시나리오로 저장 |
 | POST | `/api/inspect-documents` | PDF 비용 항목 검사 |
+| GET | `/v1/auth/account-types` | 로그인 전 계정 유형 목록 |
+| GET | `/v1/auth/me` | 현재 세션의 아이디·계정 유형 조회 |
 | POST | `/v1/auth/register`, `/v1/auth/login`, `/v1/auth/logout` | 아이디·비밀번호 가입과 세션 관리 |
 | GET | `/v1/dashboard-history` | 로그인한 계정의 히스토리 목록 |
 | POST | `/v1/dashboard-history/summaries` | 선택한 UUID의 최신 이력 요약 조회 |
@@ -117,6 +138,7 @@ FastAPI · SQLAlchemy · Alembic · SQLite(기본) / PostgreSQL(선택) · repor
 | 파일 | 역할 |
 |---|---|
 | `api.py` | API 라우팅, SSE, CORS, 요청 크기 제한 |
+| `accounts.py` | 계정 유형, 가입, 로그인, 세션 조회와 로그아웃 |
 | `db.py`, `migrations/` | DB 모델과 스키마 |
 | `repository.py` | 트랜잭션, 중복 요청, 상태 전환, 실행 소유권 |
 | `worker.py` | Agent 실행, 타임아웃, 임대 갱신 |

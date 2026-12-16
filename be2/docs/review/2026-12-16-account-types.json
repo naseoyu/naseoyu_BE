@@ -1,0 +1,134 @@
+{
+  "date_kst": "2026-12-16",
+  "branch": "feat/agent-missing-data-flow",
+  "tool": "Open Code Review v1.13.11 (0f5a284)",
+  "mode": "delegation",
+  "commands": [
+    "ocr delegate preview --from <base> --to <target> --format json",
+    "ocr delegate rule --from <base> --to <target> --format json <reviewable paths>"
+  ],
+  "official_docs": {
+    "repository": "alibaba/open-code-review",
+    "readme_blob": "24b1565e3e7ae79f07de6aa209a6936abcdbb3f3",
+    "delegate_skill_blob": "594a4e18ae6c34a657207208b924c025e87db401"
+  },
+  "base": "8d20016bcd054572e760e84fc3a17081e7c3d071",
+  "local_reviewed_commit": "47cacebf2d8ca947ec840debe21612865af45da6",
+  "diff_sha256": "5fca824b5a8a915bc3d440dce934209ef435c307b87ebfd181e9a78c2dac9bf5",
+  "review": {
+    "base": "8d20016bcd054572e760e84fc3a17081e7c3d071",
+    "target": "9e8452e886d3c648db7ba42e642c5378496490f9",
+    "changed_files": 7,
+    "reviewed": [
+      {
+        "path": "be2/be2_backend/accounts.py",
+        "status": "modified",
+        "insertions": 60,
+        "deletions": 6
+      },
+      {
+        "path": "be2/be2_backend/db.py",
+        "status": "modified",
+        "insertions": 4,
+        "deletions": 2
+      },
+      {
+        "path": "be2/be2_backend/migrations/versions/0005_account_type.py",
+        "status": "added",
+        "insertions": 20,
+        "deletions": 0
+      },
+      {
+        "path": "be2/docs/openapi.json",
+        "status": "modified",
+        "insertions": 183,
+        "deletions": 2
+      }
+    ],
+    "excluded": [
+      {
+        "path": "be2/README.md",
+        "status": "modified",
+        "insertions": 12,
+        "deletions": 0,
+        "exclude_reason": "unsupported_ext"
+      },
+      {
+        "path": "be2/docs/FRONTEND.md",
+        "status": "modified",
+        "insertions": 26,
+        "deletions": 2,
+        "exclude_reason": "unsupported_ext"
+      },
+      {
+        "path": "be2/tests/test_account_types.py",
+        "status": "added",
+        "insertions": 136,
+        "deletions": 0,
+        "exclude_reason": "default_path"
+      }
+    ],
+    "summary": {
+      "total_files": 4,
+      "reviewed_files": 4,
+      "skipped_files": [],
+      "coverage_rate": 1.0
+    }
+  },
+  "recheck": {
+    "base": "9e8452e886d3c648db7ba42e642c5378496490f9",
+    "target": "47cacebf2d8ca947ec840debe21612865af45da6",
+    "changed_files": 2,
+    "reviewed": [
+      {
+        "path": "be2/be2_backend/accounts.py",
+        "status": "modified",
+        "insertions": 7,
+        "deletions": 6
+      }
+    ],
+    "excluded": [
+      {
+        "path": "be2/tests/test_account_types.py",
+        "status": "modified",
+        "insertions": 17,
+        "deletions": 0,
+        "exclude_reason": "default_path"
+      }
+    ],
+    "summary": {
+      "total_files": 1,
+      "reviewed_files": 1,
+      "skipped_files": [],
+      "coverage_rate": 1.0
+    }
+  },
+  "findings": [
+    {
+      "path": "be2/be2_backend/accounts.py",
+      "start_line": 112,
+      "end_line": 119,
+      "category": "bug",
+      "severity": "medium",
+      "content": "기존 로그인 도중 다른 세션이 최초 유형을 저장하면 유형을 생략한 요청의 응답이 null로 남을 수 있었습니다.",
+      "evidence": "test_legacy_login_sees_type_chosen_during_password_check failed before fix with None instead of operator.",
+      "resolution": "비밀번호 검증 후 미지정 유형을 다시 읽도록 수정했습니다. 회귀 테스트와 재리뷰를 통과했습니다."
+    }
+  ],
+  "remaining_findings": [],
+  "impact": "기존 아이디·비밀번호 로그인을 유지합니다. 명시한 유형이 저장된 값과 다르면 비밀번호 검증 후 409로 거절합니다. 유형 선택은 권한 상승과 무관합니다.",
+  "verification": {
+    "be2_tests": 83,
+    "be1_tests": 134,
+    "account_tests_included": 6,
+    "db": "SQLite",
+    "llm": "mock",
+    "openapi": "BE2 snapshot matched and integrated auth paths checked",
+    "excluded_file_checks": "Read README, FRONTEND and account tests separately. Tests executed outside OCR."
+  },
+  "limitations": [
+    "PostgreSQL 환경은 실행하지 않았습니다.",
+    "Firebase 인증과 FE 로그인 화면 연동은 범위에서 제외했습니다.",
+    "OCR native pipeline은 실행하지 않았습니다."
+  ]
+}

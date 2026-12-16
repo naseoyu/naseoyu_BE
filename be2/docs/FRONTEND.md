@@ -121,9 +121,58 @@ async function saveHistory(historyId, revision, entry, edits, token) {
 
 PDF 사전 검사기는 대시보드의 `감가상각비_GPU_System`, `외주용역비_NW운영` 등 표에 쓰이는 명칭도 11대 검사 항목에 대응시킵니다. 보고서의 한글 글꼴은 패키지에 포함한 나눔고딕을 사용합니다. [글꼴 원본 및 라이선스](https://github.com/google/fonts/tree/main/ofl/nanumgothic)
 
-### 이력 목록 복원과 A/B 비교
+### 로그인 유형 선택
 
-최초 가입은 `POST /v1/auth/register`, 로그인은 `POST /v1/auth/login`에 같은 형식의 JSON `{"username":"사용자1","password":"개발용예시비밀번호"}`를 보냅니다. 아이디는 1~64자의 문자·숫자·밑줄·점·하이픈이며 대소문자를 구분합니다. 비밀번호는 8~128자이며 공백도 그대로 처리합니다. 로그인 응답의 `access_token`을 모든 이력 요청의 `Authorization: Bearer <token>` 헤더로 전달합니다. 세션 유효기간은 24시간이며 `POST /v1/auth/logout`은 해당 세션을 즉시 종료합니다.
+BE2의 로컬 계정 API입니다. GitHub FE 기준본은 Firebase Auth와 Firestore를 사용합니다. 이번 로컬 통합본은 BE2 계정을 사용합니다. 아래 계약을 사용하려면 FE가 BE2 인증을 호출하고 프록시가 `/v1/usage`, `/v1/auth`와 `/v1/dashboard-history`를 전달해야 합니다. Firebase 토큰과 BE2 세션은 서로 호환되지 않습니다.
+
+1. 로그인 창을 열 때 인증 없이 `GET /v1/auth/account-types`를 호출합니다. 배열 순서대로 `label`과 `description`을 표시합니다.
+2. **운영자**는 `operator`, **사용자**는 `tenant`입니다. 로컬 FE는 가입 시 아이디와 비밀번호를 보낸 뒤 최초 로그인에서 선택한 `accountType`을 보냅니다. 다음 로그인에는 유형을 생략할 수 있습니다. 운영자에게 다른 계정의 이력 조회 권한이 생기지 않습니다.
+3. 가입은 `POST /v1/auth/register`로 요청합니다. 성공하면 201과 `username`, `accountType`을 반환합니다. 이미 사용 중인 아이디는 409입니다. 아이디는 유형을 통틀어 하나만 등록할 수 있습니다.
+4. 로그인은 `POST /v1/auth/login`으로 요청합니다. 응답의 `access_token`을 이력 요청의 `Authorization: Bearer <token>` 헤더에 넣고, 응답의 `accountType`으로 화면을 구분합니다.
+5. 세션을 복원할 때 같은 인증 헤더로 `GET /v1/auth/me`를 요청하면 `username`과 `accountType`을 반환합니다. 세션은 24시간 유효하며 `POST /v1/auth/logout`으로 종료합니다.
+
+최초 로그인 요청 예시
+
+```json
+{"username":"사용자1","password":"개발용예시비밀번호","accountType":"tenant"}
+```
+
+아이디는 대소문자를 구분하는 1~64자의 문자·숫자·밑줄·점·하이픈입니다. 비밀번호는 공백을 포함해 8~128자입니다.
+
+| 로그인 요청 | 처리 |
+|---|---|
+| 유형이 없는 계정에서 처음 선택 | 비밀번호 검증 성공 시에만 유형을 한 번 저장합니다. |
+| `accountType` 생략 또는 `null` | 기존 아이디·비밀번호 방식으로 처리합니다. 저장된 유형을 유지하며 미지정 상태는 `null`입니다. |
+| 인증 정보 불일치 | 401. 저장된 유형을 알려주지 않습니다. |
+| 인증은 맞지만 유형 불일치 | 409. 토큰 발급 없이 유형을 다시 선택하도록 안내합니다. |
+| 정의되지 않은 유형 | 422. 지원하는 두 유형 중 하나를 보내세요. |
+
+### 유형별 분석
+
+분석 요청에 회원 또는 게스트가 받은 `Authorization: Bearer <token>`을 사용합니다. 게스트는 `POST /v1/usage/guests`에 `{"accountType":"tenant"}` 또는 `{"accountType":"operator"}`를 보내 임시 세션을 발급받습니다. DB에는 토큰 해시, 유형, 만료 시각만 저장하고 다음 게스트 세션 생성 시 만료 행을 정리합니다. 유효 기간은 24시간입니다. 현재 탭의 sessionStorage로 복원하고 회원 로그인 시 게스트 상태를 지웁니다. `GET /v1/usage/profile`로 선택된 유형을 확인합니다. 회원 전용 이력과 PDF는 게스트에게 열리지 않습니다.
+
+**운영자**는 `POST /v1/intake/preview`의 multipart `files`와 `specs`를 사용합니다. 아래 JSON에서 marginRate만 제외한 공통 조건을 specs에 문자열로 전달합니다. FE가 보내는 gpuSystems 배열이 있다면 한 종류의 시스템과 대표 필드의 값이 같아야 합니다. 누락된 비용은 BE1 추정값을 검토하고 확정합니다. 인증 없는 기존 BE1 요청은 부분 입력과 호환됩니다. 이 유형 구분으로 원본 분석의 소유권까지 제한되지는 않습니다.
+
+**이용자**는 `POST /v1/usage/quote`로 다음 형식의 JSON을 전달합니다. 계정 유형과 원가는 서버에서 확인합니다.
+
+```json
+{
+  "commencementDate": "2026-10-01",
+  "usageDuration": "12개월",
+  "gpuSystemType": "1_NVIDIA DGX H100",
+  "gpuCount": "12",
+  "storageCapacity": "표준형 권장 스토리지 필요량",
+  "diaBandwidth": "10 Gbps",
+  "marginRate": "20"
+}
+```
+
+- BE1이 지원하는 시작일은 2026년 10월부터 2030년 12월까지 매월 1일입니다. 1~60개월, 시스템 1종, 양의 개수와 대역폭을 받습니다. 기간은 `1년 (12개월)` 형식도 지원합니다. 단위가 없는 대역폭은 Gbps입니다.
+- 응답은 대시보드의 CustomAnalysisResult 구조입니다. `usageQuote`에 baseCost, markup, totalFee, averageMonthlyFee, systemUnit, usageMonths, marginRate와 모델 가정이 들어갑니다. 이력 저장 시 원래 조건과 요금 결과가 일치하는지 서버에서 확인합니다.
+- 기간 중 BE1의 25개 월별 비용을 더하고 원 단위로 반올림합니다. 사용 전 비용은 제외하고 감가상각에 반영된 설비 투자비를 별도 가산하지 않습니다. 마진율은 FE의 원가 가산 방식으로 해석합니다. 마진 금액은 기준 원가 × 입력값 ÷ 100, 총액은 원가와 마진의 합, 월평균은 총액 ÷ 개월 수입니다. 각 표시 금액은 0.5원부터 올립니다. 0%도 명시적으로 입력할 수 있습니다. 실제 계약 요금 적용 범위는 팀 확인이 필요합니다.
+- 만료 401, 다른 유형의 요청 403, 입력 오류 422, BE1 모듈 부재 시 요금 조회 503입니다. BE2 단독 API 문서에는 BE1이 제공하는 동적 업로드 경로가 제외됩니다.
+
+### 이력 목록 복원과 A/B 비교
 
 로그인 후 `GET /v1/dashboard-history?limit=30&offset=0`으로 해당 계정의 최신 이력 요약 목록을 복원합니다. 분석 순번 내림차순으로 정렬하며 한 번에 최대 100개까지 받습니다. 인증 도입 전의 이력은 소유자를 확인할 수 없어 DB에 보존하고 계정 목록과 API 접근에서 제외합니다. FE 프록시는 `/v1/auth/`와 이력 경로 모두에서 인증 헤더를 전달해야 합니다.
 

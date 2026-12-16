@@ -200,6 +200,41 @@
         }
       }
     },
+    "/v1/auth/account-types": {
+      "get": {
+        "tags": [
+          "history accounts"
+        ],
+        "summary": "Account Types",
+        "operationId": "account_types_v1_auth_account_types_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountOption"
+                  },
+                  "type": "array",
+                  "title": "Response Account Types V1 Auth Account Types Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/register": {
       "post": {
         "tags": [
@@ -222,7 +257,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfile"
+                }
               }
             }
           },
@@ -296,8 +333,64 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryError"
+                }
+              }
+            }
           }
         }
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "tags": [
+          "history accounts"
+        ],
+        "summary": "Me",
+        "operationId": "me_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfile"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/auth/logout": {
@@ -1690,6 +1783,62 @@
   },
   "components": {
     "schemas": {
+      "AccountOption": {
+        "properties": {
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "operator",
+              "tenant"
+            ],
+            "title": "Accounttype"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accountType",
+          "label",
+          "description"
+        ],
+        "title": "AccountOption"
+      },
+      "AccountProfile": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "accountType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "operator",
+                  "tenant"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounttype"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "accountType"
+        ],
+        "title": "AccountProfile"
+      },
       "AgentResult": {
         "properties": {
           "schema_version": {
@@ -1992,6 +2141,22 @@
             "format": "password",
             "title": "Password",
             "writeOnly": true
+          },
+          "accountType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "operator",
+                  "tenant"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounttype",
+            "description": "운영자(operator) 또는 사용자(tenant). 생략하면 기존 유형을 유지합니다."
           }
         },
         "additionalProperties": false,
@@ -2997,11 +3162,27 @@
             "type": "string",
             "title": "Token Type",
             "default": "bearer"
+          },
+          "accountType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "operator",
+                  "tenant"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounttype"
           }
         },
         "type": "object",
         "required": [
-          "access_token"
+          "access_token",
+          "accountType"
         ],
         "title": "LoginResult"
       },

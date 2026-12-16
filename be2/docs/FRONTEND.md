@@ -121,9 +121,33 @@ async function saveHistory(historyId, revision, entry, edits, token) {
 
 PDF 사전 검사기는 대시보드의 `감가상각비_GPU_System`, `외주용역비_NW운영` 등 표에 쓰이는 명칭도 11대 검사 항목에 대응시킵니다. 보고서의 한글 글꼴은 패키지에 포함한 나눔고딕을 사용합니다. [글꼴 원본 및 라이선스](https://github.com/google/fonts/tree/main/ofl/nanumgothic)
 
-### 이력 목록 복원과 A/B 비교
+### 로그인 유형 선택
 
-최초 가입은 `POST /v1/auth/register`, 로그인은 `POST /v1/auth/login`에 같은 형식의 JSON `{"username":"사용자1","password":"개발용예시비밀번호"}`를 보냅니다. 아이디는 1~64자의 문자·숫자·밑줄·점·하이픈이며 대소문자를 구분합니다. 비밀번호는 8~128자이며 공백도 그대로 처리합니다. 로그인 응답의 `access_token`을 모든 이력 요청의 `Authorization: Bearer <token>` 헤더로 전달합니다. 세션 유효기간은 24시간이며 `POST /v1/auth/logout`은 해당 세션을 즉시 종료합니다.
+BE2의 로컬 계정 API입니다. 현재 통합 FE는 Firebase Auth와 Firestore를 직접 사용합니다. 아래 계약을 사용하려면 FE가 BE2 인증을 호출하고 프록시가 `/v1/auth`와 `/v1/dashboard-history`를 전달해야 합니다. Firebase 토큰과 BE2 세션은 서로 호환되지 않습니다.
+
+1. 로그인 창을 열 때 인증 없이 `GET /v1/auth/account-types`를 호출합니다. 배열 순서대로 `label`과 `description`을 표시합니다.
+2. **운영자**는 `operator`, **사용자**는 `tenant`입니다. 선택한 `accountType`을 가입과 로그인에 그대로 전달합니다. 운영자에게 다른 계정의 이력 조회 권한이 생기지 않습니다.
+3. 가입은 `POST /v1/auth/register`로 요청합니다. 성공하면 201과 `username`, `accountType`을 반환합니다. 이미 사용 중인 아이디는 409입니다. 아이디는 유형을 통틀어 하나만 등록할 수 있습니다.
+4. 로그인은 `POST /v1/auth/login`으로 요청합니다. 응답의 `access_token`을 이력 요청의 `Authorization: Bearer <token>` 헤더에 넣고, 응답의 `accountType`으로 화면을 구분합니다.
+5. 세션을 복원할 때 같은 인증 헤더로 `GET /v1/auth/me`를 요청하면 `username`과 `accountType`을 반환합니다. 세션은 24시간 유효하며 `POST /v1/auth/logout`으로 종료합니다.
+
+가입과 로그인 요청 예시
+
+```json
+{"username":"사용자1","password":"개발용예시비밀번호","accountType":"tenant"}
+```
+
+아이디는 대소문자를 구분하는 1~64자의 문자·숫자·밑줄·점·하이픈입니다. 비밀번호는 공백을 포함해 8~128자입니다.
+
+| 로그인 요청 | 처리 |
+|---|---|
+| 유형이 없는 계정에서 처음 선택 | 비밀번호 검증 성공 시에만 유형을 한 번 저장합니다. |
+| `accountType` 생략 또는 `null` | 기존 아이디·비밀번호 방식으로 처리합니다. 저장된 유형을 유지하며 미지정 상태는 `null`입니다. |
+| 인증 정보 불일치 | 401. 저장된 유형을 알려주지 않습니다. |
+| 인증은 맞지만 유형 불일치 | 409. 토큰 발급 없이 유형을 다시 선택하도록 안내합니다. |
+| 정의되지 않은 유형 | 422. 지원하는 두 유형 중 하나를 보내세요. |
+
+### 이력 목록 복원과 A/B 비교
 
 로그인 후 `GET /v1/dashboard-history?limit=30&offset=0`으로 해당 계정의 최신 이력 요약 목록을 복원합니다. 분석 순번 내림차순으로 정렬하며 한 번에 최대 100개까지 받습니다. 인증 도입 전의 이력은 소유자를 확인할 수 없어 DB에 보존하고 계정 목록과 API 접근에서 제외합니다. FE 프록시는 `/v1/auth/`와 이력 경로 모두에서 인증 헤더를 전달해야 합니다.
 

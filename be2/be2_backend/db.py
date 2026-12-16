@@ -2,7 +2,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import time
 
-from sqlalchemy import (JSON, BigInteger, Float, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary, String,
+from sqlalchemy import (JSON, BigInteger, CheckConstraint, Float, ForeignKey, ForeignKeyConstraint, Integer, LargeBinary, String,
                         Index, create_engine, event, text)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -74,6 +74,8 @@ class Account(Base):
     username: Mapped[str] = mapped_column(String(64), primary_key=True)
     salt: Mapped[bytes] = mapped_column(LargeBinary)
     verifier: Mapped[bytes] = mapped_column(LargeBinary)
+    account_type: Mapped[str | None] = mapped_column(
+        String(8), CheckConstraint("account_type IN ('operator', 'tenant')", name='ck_history_account_type'))
 
 
 class AccountSession(Base):
@@ -138,7 +140,7 @@ class Database:
     def check_schema(self):
         with self.engine.connect() as connection:
             version = connection.scalar(text('SELECT version_num FROM alembic_version'))
-        if version != 'be2_0004':
+        if version != 'be2_0005':
             raise RuntimeError('먼저 be2 init으로 DB 스키마를 갱신하세요')
 
     @contextmanager

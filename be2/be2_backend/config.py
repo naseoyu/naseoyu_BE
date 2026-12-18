@@ -11,4 +11,6 @@ class Settings(BaseSettings):
     max_attempts: int=Field(default=3,ge=1,le=10)
     agent_factory: str='be2_backend.agent:MockAgent'
     agent_revision: str=Field(default='mock-v1',min_length=1,max_length=120)
+    firebase_project_id: str = Field(default='', pattern=r'^[a-z0-9-]*$')
+    firestore_database_id: str = Field(default='', pattern=r'^(?:[a-z0-9-]*|\(default\))$')
     cors_origins: str=''

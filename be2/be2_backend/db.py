@@ -85,6 +85,15 @@ class AccountSession(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
+class GuestProfile(Base):
+    __tablename__ = 'guest_profiles'
+    __table_args__ = (Index('ix_guest_expiry', 'expires_at'),)
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_type: Mapped[str] = mapped_column(
+        String(8), CheckConstraint("account_type IN ('operator', 'tenant')", name='ck_guest_type'))
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
 class DashboardRevision(Base):
     __tablename__ = 'dashboard_revisions'
     username: Mapped[str | None] = mapped_column(ForeignKey('history_accounts.username'))
@@ -140,7 +149,7 @@ class Database:
     def check_schema(self):
         with self.engine.connect() as connection:
             version = connection.scalar(text('SELECT version_num FROM alembic_version'))
-        if version != 'be2_0005':
+        if version != 'be2_0006':
             raise RuntimeError('먼저 be2 init으로 DB 스키마를 갱신하세요')
 
     @contextmanager

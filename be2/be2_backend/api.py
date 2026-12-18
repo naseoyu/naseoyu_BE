@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 import json
 from typing import Annotated
 
-from fastapi import FastAPI, Header, HTTPException, Path as APIPath, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path as APIPath, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -111,8 +111,16 @@ def create_app(settings=None, database=None):
     from .dashboard import router as dashboard_router
     app.include_router(upload_router(database))
     from .accounts import account_routes
-    auth, current_session = account_routes(database)
+    from .firebase_identity import resolve_member
+
+    def firebase_member(token):
+        return resolve_member(token, settings, database)
+
+    auth, current_session = account_routes(database, firebase_member, bool(settings.firebase_project_id))
     app.include_router(auth)
+    from .usage import usage_routes
+    usage, validate_operator = usage_routes(database, firebase_member, bool(settings.firebase_project_id))
+    app.include_router(usage)
     app.include_router(dashboard_router(database, current_session))
     app.include_router(inspection.router)
     if PATH_BODY_LIMITS:
@@ -126,7 +134,8 @@ def create_app(settings=None, database=None):
                 db.commit()
                 scenario_id, version = row.scenario_id, row.version
             return repo.submit(database, scenario_id, version, key, settings.agent_revision)
-        app.include_router(build_intake_router(submit_confirmed))
+        app.include_router(build_intake_router(submit_confirmed),
+                           dependencies=[Depends(validate_operator)])
         # [BE1 연동] FE 프롬프트 사이드바 채팅 (OpenAI, 키는 be1/.env 에만 보관)
         from be1_agent.chat.api import build_chat_router
         app.include_router(build_chat_router())

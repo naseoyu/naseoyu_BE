@@ -88,10 +88,11 @@ def render_report(snapshot: DashboardSnapshot, revision: int) -> bytes:
     story = [paragraph('데이터센터 비용 분석 보고서', 12, '#195876'), paragraph(entry.title, 20),
              paragraph(f'분석 #{entry.sequenceNumber:03}   /   저장 버전 {revision}   /   {created_kst:%Y-%m-%d %H:%M} KST', 9),
              heading('분석 조건')]
+    quote = entry.result.usageQuote if entry.result else None
     timeframes = {'all': '전체 기간', '1y': '1년', '3y': '3년', '5y': '5년'}
-    focus = {'all': '11대 항목 전체', 'power': '전력·냉각', 'depreciation': '감가상각',
+    focus = {'all': '25대 항목 전체' if entry.result and entry.result.be1Report else '11대 항목 전체', 'power': '전력·냉각', 'depreciation': '감가상각',
              'opex_only': '운영비', 'maintenance': '수선유지비'}
-    story.append(paragraph(f'{timeframes[entry.timeframe]} · {focus[entry.focusArea]}'))
+    story.append(paragraph('GPU·데이터센터 이용요금' if quote else f'{timeframes[entry.timeframe]} · {focus[entry.focusArea]}'))
     for label, value in [('분석 요청', entry.analysisRequest), ('메모', entry.memo)]:
         if value:
             story.append(paragraph(f'{label}  {value}'))
@@ -106,6 +107,12 @@ def render_report(snapshot: DashboardSnapshot, revision: int) -> bytes:
                          ('전용회선', specs.diaBandwidth)]:
         if value:
             story.append(paragraph(f'{label}  {value}', 9))
+    if specs.gpuCount:
+        story.append(paragraph(f'GPU System 수량  {specs.gpuCount}', 9))
+    if quote:
+        story.append(paragraph(f'목표 마진율  {quote.marginRate}% (원가 기준)', 9))
+    elif specs.marginRate:
+        story.append(paragraph(f'참고용 마진율  {specs.marginRate}% (계산 미반영)', 9))
     story.extend([Spacer(1, 6), heading('분석 결과')])
     result = entry.result
     if result is None:
@@ -123,7 +130,14 @@ def render_report(snapshot: DashboardSnapshot, revision: int) -> bytes:
             story.append(paragraph(f'{item.documentName}  {item.detectedFocus}  {item.keyFindings}'))
         for rec in result.recommendations:
             story.append(paragraph(f'{rec.title}  {rec.actionDetail}  {rec.impactEstimate}'))
-    story.extend([Spacer(1, 8), *forecast_section(snapshot)])
+        if result.be1Report:
+            story.append(heading(result.be1Report.title))
+            for block in result.be1Report.blocks:
+                for line in block.text.splitlines():
+                    if line.strip():
+                        story.append(paragraph(line, 9))
+    if not quote:
+        story.extend([Spacer(1, 8), *forecast_section(snapshot)])
 
     def page_number(canvas, document):
         canvas.setFont(FONT, 9)

@@ -7,8 +7,8 @@ from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from .db import DashboardRevision
-from .domain import Forecast25Data, ForecastKey, ForecastPeriod, Model, WonAmount
+from .db import Account, DashboardRevision
+from .domain import Forecast25Data, ForecastKey, ForecastPeriod, Model, Report, UsageQuote, WonAmount
 
 
 class FrontendModel(Model):
@@ -28,6 +28,14 @@ class DocumentMetadata(FrontendModel):
     note: str | None = None
 
 
+class GpuSystem(FrontendModel):
+    id: str = Field(min_length=1, max_length=200)
+    gpuSystemType: str
+    gpuConfig: str | None = None
+    gpuCoolingType: str | None = None
+    gpuCount: str | None = None
+
+
 class AidcSpecs(FrontendModel):
     commencementDate: str
     usageDuration: str
@@ -38,6 +46,10 @@ class AidcSpecs(FrontendModel):
     storageCapacity: str
     storagePerGpuRequirement: str | None = None
     diaBandwidth: str
+    # Snapshot of the input, not a change to BE1 calculation semantics.
+    gpuCount: str | None = None
+    gpuSystems: list[GpuSystem] | None = Field(default=None, max_length=20)
+    marginRate: str | None = None
 
 
 class KeyMetric(FrontendModel):
@@ -67,7 +79,16 @@ class FrontendRecommendation(FrontendModel):
     actionDetail: str
 
 
+class SavedAgentReport(Report):
+    analysisId: UUID
+    summary: str = Field(max_length=8000)
+    metrics: dict[str, str | None] = Field(max_length=100)
+    estimatesApplied: list[str] = Field(max_length=25)
+
+
 class FrontendResult(FrontendModel):
+    usageQuote: UsageQuote | None = None
+    be1Report: SavedAgentReport | None = None
     appliedScopeLabel: str
     executiveSummary: str
     keyMetrics: list[KeyMetric] = Field(max_length=100)
@@ -300,6 +321,9 @@ def router(database, current_session):
     def save_history_revision(history_id: UUID, revision: Revision, body: DashboardSnapshot, response: Response, session=Depends(current_session)):
         payload = body.model_dump(mode='json', exclude_unset=True)
         with database.session() as db:
+            if body.entry.result and body.entry.result.usageQuote:
+                from .usage import validate_saved_quote
+                validate_saved_quote(body.entry, db.get(Account, session.username).account_type)
             row, created = save_revision(db, str(history_id), revision, payload, session.username)
             response.status_code = 201 if created else 200
             response.headers['Cache-Control'] = 'no-store'

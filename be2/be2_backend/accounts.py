@@ -68,13 +68,15 @@ def unauthorized():
                          headers={'WWW-Authenticate': 'Bearer', 'Cache-Control': 'no-store'})
 
 
-def account_routes(database):
+def account_routes(database, firebase_member, firebase_enabled):
     routes = APIRouter(prefix='/v1/auth', tags=['history accounts'],
                        responses={422: {'model': HistoryValidationError}})
 
     def current_session(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
         if credentials is None:
             raise unauthorized()
+        if firebase_enabled or '.' in credentials.credentials:
+            return firebase_member(credentials.credentials)
         with database.session() as db:
             session = db.get(AccountSession, token_digest(credentials.credentials))
             if session is None or session.expires_at <= time.time():
@@ -88,6 +90,8 @@ def account_routes(database):
     @routes.post('/register', status_code=201, response_model=AccountProfile,
                  responses={409: {'model': HistoryError}})
     def register(body: Credentials):
+        if firebase_enabled:
+            raise HTTPException(409, 'Firebase에서 가입해 주세요.')
         salt = secrets.token_bytes(16)
         with database.session() as db:
             db.add(Account(username=body.username, salt=salt, verifier=derive(body.password, salt),
@@ -104,6 +108,8 @@ def account_routes(database):
     @routes.post('/login', response_model=LoginResult,
                  responses={401: {'model': HistoryError}, 409: {'model': HistoryError}})
     def login(body: Credentials, response: Response):
+        if firebase_enabled:
+            raise HTTPException(409, 'Firebase에서 로그인해 주세요.')
         with database.session() as db:
             account = db.get(Account, body.username)
             candidate = derive(body.password, account.salt if account else bytes(16))
@@ -141,6 +147,8 @@ def account_routes(database):
 
     @routes.post('/logout', status_code=204, responses={401: {'model': HistoryError}})
     def logout(session=Depends(current_session)):
+        if not isinstance(session, AccountSession):
+            raise HTTPException(409, 'Firebase 클라이언트에서 로그아웃해 주세요.')
         with database.session() as db:
             db.execute(delete(AccountSession).where(AccountSession.digest == session.digest))
             db.commit()

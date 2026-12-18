@@ -99,3 +99,17 @@ class AgentResult(Model):
     report: Report
     metadata: dict[str,JsonValue] = Field(default_factory=dict)
     forecast25Data: Forecast25Data | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class UsageQuote(Model):
+    accountType: Literal['tenant']
+    currency: Literal['KRW']
+    usageMonths: int = Field(ge=1, le=60)
+    marginRate: str = Field(max_length=8)
+    baseCost: int = Field(ge=0)
+    markup: int = Field(ge=0)
+    totalFee: int = Field(ge=0)
+    averageMonthlyFee: int = Field(ge=0)
+    systemUnit: str
+    fxKrwPerUsd: float
+    utilization: float

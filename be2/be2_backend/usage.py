@@ -1,0 +1,233 @@
+"""Local integration of the two FE usage profiles. BE1 owns the cost model."""
+from decimal import Decimal, ROUND_HALF_UP
+import json
+import re
+import secrets
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import Field, StrictInt, ValidationError
+from sqlalchemy import delete
+
+from .accounts import AccountType, SESSION_SECONDS, bearer, token_digest, unauthorized
+from .db import Account, AccountSession, GuestProfile
+from .domain import Model, UsageQuote
+from .dashboard import FrontendResult, KeyMetric
+
+
+class GuestChoice(Model):
+    accountType: AccountType
+
+
+class GuestToken(GuestChoice):
+    access_token: str
+    expiresAt: float
+
+
+class SystemChoice(Model):
+    gpuSystemType: str = Field(max_length=100)
+    gpuCount: str | StrictInt
+
+
+class Conditions(SystemChoice):
+    commencementDate: str = Field(pattern=r'^[0-9]{4}-[0-9]{2}-01$')
+    usageDuration: str = Field(max_length=30)
+    storageCapacity: Literal['최소형 PoC/추론중심 스토리지 필요량',
+                             '표준형 권장 스토리지 필요량', '대규모 학습량 스토리지 필요량']
+    diaBandwidth: str = Field(max_length=40)
+    gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=1)
+
+    def model_inputs(self):
+        # Never silently interpret a negative quantity, mismatched unit or second system.
+        from be1_agent.aidc_model import params
+        from be1_agent.intake.specs import parse_specs
+
+        if self.gpuSystemType not in {gpu.name for gpu in params.GPU_SYSTEMS}:
+            raise ValueError('GPU System 종류를 다시 선택하세요.')
+        if not re.fullmatch(r'[1-9][0-9]{0,8}', str(self.gpuCount)):
+            raise ValueError('GPU System 개수는 양의 정수여야 합니다.')
+        if self.gpuSystems:
+            first = self.gpuSystems[0]
+            if first.gpuSystemType != self.gpuSystemType or str(first.gpuCount) != str(self.gpuCount):
+                raise ValueError('GPU System 종류와 개수가 목록과 일치하지 않습니다.')
+        duration = re.fullmatch(r'(?:([1-5])년\s*\(([1-9][0-9]?)개월\)|([1-9][0-9]?)(?:개월)?)',
+                                self.usageDuration)
+        if not duration or (duration[1] and int(duration[1]) * 12 != int(duration[2])):
+            raise ValueError('사용 기간은 1~60개월로 입력하세요.')
+        if not re.fullmatch(r'[0-9]{1,6}(?:\.[0-9]{1,6})?\s*(?:[mgt](?:bps)?)?', self.diaBandwidth, re.I):
+            raise ValueError('DIA 대역폭을 숫자와 단위로 입력하세요. 예시 100 Gbps')
+        parsed = parse_specs(self.model_dump(exclude_none=True))
+        if parsed.problems:
+            raise ValueError('사용 시점, GPU 수량 또는 전용회선 대역폭이 올바르지 않습니다.')
+        inputs = parsed.model_inputs()
+        inputs.validate()
+        return inputs
+
+
+class OperatorConditions(Conditions):
+    datacenterName: str | None = Field(default=None, max_length=100)
+
+
+class TenantConditions(Conditions):
+    marginRate: str = Field(pattern=r'^[0-9]{1,3}(\.[0-9]{1,4})?$')
+
+
+def estimate_usage(body: TenantConditions) -> UsageQuote:
+    """Use only requested service months. FE defines margin as a markup on cost."""
+    from be1_agent.aidc_model import compute, params
+    inputs = body.model_inputs()
+    result = compute(inputs)
+    start = result.month_index(inputs.commencement_date)
+    stop = start + inputs.usage_months
+    if start < 0 or stop > len(result.month_starts):
+        raise ValueError('요청한 기간이 계산 가능한 모델 범위를 벗어났습니다.')
+    # The model returns a monthly series per PL item, including depreciation.
+    # Adding equipment investment here would count the same cost twice.
+    cost = sum(Decimal(str(v)) for n in range(1, 26) for v in result.monthly[n][start:stop])
+    base = int(cost.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+    markup = int((base * Decimal(body.marginRate) / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+    total = base + markup
+    if total > 2**53 - 1:
+        raise ValueError('예상 이용요금이 화면에서 정확히 표시할 수 있는 범위를 초과합니다.')
+    average = int((Decimal(total) / inputs.usage_months).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+    return UsageQuote(accountType='tenant', currency='KRW', usageMonths=inputs.usage_months, marginRate=body.marginRate,
+                      baseCost=base, markup=markup, totalFee=total, averageMonthlyFee=average,
+                      systemUnit=params.GPU_SYSTEMS[inputs.gpu_system_index - 1].unit,
+                      fxKrwPerUsd=inputs.fx_krw_per_usd, utilization=inputs.utilization)
+
+
+def usage_result(body: TenantConditions) -> FrontendResult:
+    try:
+        quote = estimate_usage(body)
+    except ModuleNotFoundError as exc:
+        raise HTTPException(503, 'BE1 계산 엔진을 사용할 수 없습니다.') from exc
+    summary = (f'{body.gpuSystemType} 시스템 {body.gpuCount}개 기준, {quote.usageMonths}개월 예상 이용요금은 '
+               f'{quote.totalFee:,}원입니다. 사용 기간의 원가에 {quote.marginRate}%를 더했습니다. '
+               f'시스템 구성은 {quote.systemUnit}입니다. '
+               f'모델 가정은 환율 {quote.fxKrwPerUsd:,.0f}원/USD, 가동률 {quote.utilization:.0%}입니다. '
+               '실제 계약 요금과 다를 수 있습니다.')
+    metrics = [('예상 이용요금', quote.totalFee, '전체 사용 기간'),
+               ('월평균 이용요금', quote.averageMonthlyFee, '기간 총액 ÷ 사용 개월 수'),
+               ('기준 원가', quote.baseCost, '사용 월의 25개 원가 항목 합계'),
+               ('마진 금액', quote.markup, f'원가의 {quote.marginRate}%')]
+    return FrontendResult(appliedScopeLabel='GPU·데이터센터 이용요금', executiveSummary=summary,
+                          usageQuote=quote, modelUsed='BE1 AIDC · 원가 가산 방식 v1',
+                          keyMetrics=[KeyMetric(label=name, value=f'{value:,}원', context=note)
+                                      for name, value, note in metrics],
+                          highlightedItemNumbers=[], itemInsights=[], documentInsights=[], recommendations=[])
+
+
+def validate_saved_quote(entry, account_type):
+    if not entry.result or entry.result.usageQuote is None:
+        return
+    if account_type != 'tenant' or entry.documents:
+        raise HTTPException(422, '이용요금 이력은 이용자 계정과 단일 GPU System 조건으로 저장하세요.')
+    fields = entry.aidcSpecs.model_dump(include=set(TenantConditions.model_fields), exclude_none=True)
+    # History adds row IDs and display labels. Compare only engine inputs, just like the FE request.
+    if entry.aidcSpecs.gpuSystems:
+        fields['gpuSystems'] = [
+            row.model_dump(include=set(SystemChoice.model_fields)) for row in entry.aidcSpecs.gpuSystems
+        ]
+    try:
+        body = TenantConditions.model_validate(fields)
+    except ValidationError as exc:
+        raise HTTPException(422, '이용요금 입력 조건을 확인하세요.') from exc
+    if usage_result(body) != entry.result:
+        raise HTTPException(422, '저장할 이용요금이 입력 조건과 일치하지 않습니다.')
+
+
+def validate_legacy_preview(raw):
+    # BE1은 단일 필드만 읽는다. 목록을 무시한 채 다른 비용을 산출하지 않도록 BE2에서 검사한다.
+    try:
+        specs = json.loads(raw or '{}')
+    except (ValueError, TypeError):
+        return  # 잘못된 JSON은 기존 BE1의 INVALID_SPECS 응답을 유지한다.
+    if not isinstance(specs, dict):
+        return
+    if specs.get('marginRate') not in (None, ''):
+        raise HTTPException(422, '이용 요금은 POST /v1/usage/quote에서 계산하세요.')
+    systems = specs.get('gpuSystems')
+    if systems is None or systems == []:
+        return
+    if not isinstance(systems, list) or len(systems) != 1 or not isinstance(systems[0], dict):
+        raise HTTPException(422, 'GPU System은 한 종류만 지원합니다.')
+    row = systems[0]
+    aliases = ('gpuSystemIndex', 'gpu_system_index', 'gpu_system', 'gpu_count', 'gpuSystemCount')
+    if (any(key in specs for key in aliases)
+            or not any(row.get(key) is not None for key in ('gpuSystemType', 'gpuCount'))
+            or any(str(row.get(key)) != str(specs.get(key)) for key in ('gpuSystemType', 'gpuCount'))):
+        raise HTTPException(422, 'GPU System 목록을 단일 입력 필드와 일치시켜 주세요.')
+
+
+def usage_routes(database, firebase_member, firebase_enabled):
+    routes = APIRouter(prefix='/v1/usage', tags=['analysis profiles'])
+
+    def profile(credentials):
+        if not credentials:
+            raise unauthorized()
+        # 로그인한 회원의 ID 토큰 검증이 실패해도 게스트로 강등하지 않는다.
+        if '.' in credentials.credentials:
+            return firebase_member(credentials.credentials).account_type
+        digest = token_digest(credentials.credentials)
+        with database.session() as db:
+            guest = db.get(GuestProfile, digest)
+            if guest and guest.expires_at > time.time():
+                return guest.account_type
+            if firebase_enabled:
+                raise unauthorized()
+            member = db.get(AccountSession, digest)
+            if not member or member.expires_at <= time.time():
+                raise unauthorized()
+            account = db.get(Account, member.username)
+            if not account or not account.account_type:
+                raise HTTPException(409, '로그인할 때 이용 유형을 선택해 주세요.')
+            return account.account_type
+
+    @routes.post('/guests', status_code=201)
+    def guest(body: GuestChoice, response: Response) -> GuestToken:
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        with database.session() as db:
+            db.execute(delete(GuestProfile).where(GuestProfile.expires_at <= now))
+            db.add(GuestProfile(digest=token_digest(token), account_type=body.accountType,
+                                expires_at=now + SESSION_SECONDS))
+            db.commit()
+        response.headers['Cache-Control'] = 'no-store'
+        return GuestToken(accountType=body.accountType, access_token=token, expiresAt=now + SESSION_SECONDS)
+
+    @routes.get('/profile')
+    def current_profile(response: Response, credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> GuestChoice:
+        response.headers['Cache-Control'] = 'no-store'
+        return GuestChoice(accountType=profile(credentials))
+
+    @routes.post('/quote', response_model_exclude_unset=True)
+    def quote(body: TenantConditions, response: Response,
+              credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> FrontendResult:
+        if profile(credentials) != 'tenant':
+            raise HTTPException(403, '이용자 유형에서 예상 이용요금을 확인하세요.')
+        response.headers['Cache-Control'] = 'no-store'
+        return usage_result(body)
+
+    async def validate_operator(request: Request, credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+        # Anonymous legacy BE1 clients keep their partial-spec preview contract.
+        if 'authorization' not in request.headers:
+            if request.method == 'POST' and request.url.path.rstrip('/') == '/v1/intake/preview':
+                validate_legacy_preview((await request.form()).get('specs'))
+            return
+        from fastapi.concurrency import run_in_threadpool
+        if await run_in_threadpool(profile, credentials) != 'operator':
+            raise HTTPException(403, '운영자 유형에서 서류를 분석하세요.')
+        if request.url.path.rstrip('/') != '/v1/intake/preview':
+            return
+        form = await request.form()
+        try:
+            body = OperatorConditions.model_validate_json(form.get('specs') or '{}')
+            body.model_inputs()
+        except ValidationError as exc:
+            raise HTTPException(422, '운영자 공통 조건 5가지를 확인하세요. GPU System은 한 종류만 지원합니다.') from exc
+        except ModuleNotFoundError as exc:
+            raise HTTPException(503, 'BE1 계산 엔진을 사용할 수 없습니다.') from exc
+
+    return routes, validate_operator

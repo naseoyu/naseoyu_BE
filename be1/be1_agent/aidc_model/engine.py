@@ -309,8 +309,8 @@ def compute(inputs: ModelInputs) -> ModelResult:
             out[2][i] = P.DIA_PER_GBPS_MONTHLY * inputs.dia_gbps
         # 3. 연료비_발전기
         fuel_esc = (1 + P.FUEL_ESC) ** (y - P.FUEL_BASE_YEAR)
-        fuel = (sum(P.FUEL_COMMISSIONING) * fuel_esc if e8 == s else 0) + (P.FUEL_SAFETY * fuel_esc if f_annual else 0) \
-            + (P.FUEL_NOLOAD * fuel_esc if f_3y else 0)
+        fuel = (sum(P.FUEL_COMMISSIONING) * fuel_esc if e8 == s else 0) + (P.FUEL_SAFETY * fuel_esc if f_3y else 0) \
+            + (P.FUEL_NOLOAD * fuel_esc if f_annual else 0)
         out[3][i] = fuel * mult * share
         # 4. 상수도_식수
         residents = P.DRINK_RESIDENTS * mult * f_opex

@@ -103,8 +103,8 @@ ELEC_VAT = 0.10  # row 99
 
 # ●DC_Cost C006 연료비(발전기): (금액, 기준년도, 인상률, 조건)
 FUEL_COMMISSIONING = (450_000_000, 950_000_000)  # F88, F89 (준공 다음 달 1회)
-FUEL_SAFETY = 80_000_000  # F90 — 수식은 행16(1년 주기) 플래그 사용 (라벨은 1회/3년)
-FUEL_NOLOAD = 25_000_000  # F91 — 수식은 행17(3년 주기) 플래그 사용 (라벨은 1회/1년)
+FUEL_SAFETY = 80_000_000  # F90 — 법정 안전검사 3년 1회
+FUEL_NOLOAD = 25_000_000  # F91 — 무부하운전 연 1회
 FUEL_BASE_YEAR, FUEL_ESC = 2025, ANNUAL_ESCALATION
 
 # C007 상수도(식수)

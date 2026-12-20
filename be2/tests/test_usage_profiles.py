@@ -235,37 +235,50 @@ def test_firebase_identity_and_history(tmp_path, monkeypatch):
     ('1_NVIDIA DGX H100', '9_OEM HGX H100'),
     ('3_NVIDIA DGX GB200', '5_NVIDIA DGX GB200 NVL72'),
 ])
-def test_same_cooling_systems(backend, first, second):
+def test_operator_same_cooling_systems(backend, first, second):
     pytest.importorskip('be1_agent')
+    import json
     from be1_agent.aidc_model import compute
-    from be2_backend.usage import TenantConditions
+    from be2_backend.usage import OperatorConditions
     c, _ = backend
-    headers = member(c, 'tenant')
-    tenant = dict(TENANT, gpuSystemType=first)
-    a = dict(gpuSystemType=tenant['gpuSystemType'], gpuCount='12')
+    headers = guest(c, 'operator')
+    a = dict(gpuSystemType=first, gpuCount='12')
     b = dict(gpuSystemType=second, gpuCount='2')
-    multi = dict(tenant, gpuSystems=[a, b])
 
-    def quote(body):
-        response = c.post(QUOTE, headers=headers, json=body)
-        assert response.status_code == 200, response.text
-        return response.json()
+    def model(*rows):
+        specs = dict(SPECS, **rows[0], gpuSystems=list(rows))
+        response = c.post('/v1/intake/preview', headers=headers, data={'specs': json.dumps(specs)},
+                          files={'files': ('test.csv', '기간,전력료\n2026-10,10000\n'.encode())})
+        assert response.status_code == 201, response.text
+        return compute(OperatorConditions.model_validate(specs).model_inputs())
 
-    result = quote(multi)
-    total = result['usageQuote']['totalFee']
-    assert total > quote(tenant)['usageQuote']['totalFee']
-    assert total == quote(dict(tenant, **b, gpuSystems=[b, a]))['usageQuote']['totalFee']
-    assert total < quote(dict(tenant, gpuSystems=[a, dict(b, gpuCount='3')]))['usageQuote']['totalFee']
-    single = compute(TenantConditions.model_validate(tenant).model_inputs())
-    fleet = compute(TenantConditions.model_validate(multi).model_inputs())
+    single = model(a)
+    fleet = model(a, b)
     assert fleet.monthly[2] == single.monthly[2]
-    for rows in ([a, a], [b, a], [a, dict(b, gpuCount='0')], [a, dict(b, gpuSystemType='unknown')]):
-        assert c.post(QUOTE, headers=headers, json=dict(tenant, gpuSystems=rows)).status_code == 422
+    assert fleet.monthly == model(b, a).monthly
+    assert fleet.intermediate['gpu_capex_krw'] > single.intermediate['gpu_capex_krw']
+    assert model(a, dict(b, gpuCount='3')).intermediate['gpu_capex_krw'] > fleet.intermediate['gpu_capex_krw']
 
-    specs = dict(tenant, gpuSystems=[dict(row, id=str(i)) for i, row in enumerate([a, b])])
-    entry = dict(id=str(uuid4()), runKey=3, sequenceNumber=1, title='혼합', memo='',
+
+@pytest.mark.parametrize('provider', [member, guest])
+def test_tenant_one_model_multiple_units(backend, provider):
+    pytest.importorskip('be1_agent')
+    c, _ = backend
+    headers = provider(c, 'tenant')
+    a = dict(gpuSystemType=TENANT['gpuSystemType'], gpuCount='12')
+    b = dict(gpuSystemType='9_OEM HGX H100', gpuCount='2')
+    result = c.post(QUOTE, headers=headers, json=dict(TENANT, gpuSystems=[a]))
+    assert result.status_code == 200
+    assert result.json() == c.post(QUOTE, headers=headers, json=TENANT).json()
+    assert c.post(QUOTE, headers=headers, json=dict(TENANT, gpuSystems=[a, b])).status_code == 422
+    if provider is guest:
+        return
+    specs = dict(TENANT, gpuSystems=[dict(a, id='a')])
+    entry = dict(id=str(uuid4()), runKey=3, sequenceNumber=1, title='단일 모델', memo='',
                  analysisRequest='', timeframe='all', focusArea='all', aidcSpecs=specs, documents=[],
-                 result=result, createdAt='2026-12-19T00:01:02Z')
+                 result=result.json(), createdAt='2026-12-19T00:01:02Z')
     url = '/v1/dashboard-history/' + entry['id']
     assert c.put(url+'/revisions/1', headers=headers, json={'entry': entry}).status_code == 201
     assert c.get(url, headers=headers).json()['snapshot']['entry'] == entry
+    specs['gpuSystems'].append(dict(b, id='b'))
+    assert c.put(url+'/revisions/2', headers=headers, json={'entry': entry}).status_code == 422

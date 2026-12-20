@@ -72,6 +72,13 @@ class ModelInputs:
     fx_krw_per_usd: float = P.MODEL_ASSUMPTION_FX  # C6 (모델 가정값)
     utilization: float = P.MODEL_ASSUMPTION_UTILIZATION  # C7
 
+    # 대표 필드는 기존 단일 입력과 호환한다. 추가 행은 모델 번호와 시스템 수로 보관한다.
+    additional_systems: tuple[tuple[int, int], ...] = ()
+
+    @property
+    def systems(self):
+        return ((self.gpu_system_index, self.gpu_count), *self.additional_systems)
+
     def validate(self) -> None:
         errs = []
         d = self.commencement_date
@@ -83,6 +90,12 @@ class ModelInputs:
             errs.append("사용 기간은 1~60개월이어야 합니다 (모델 제약).")
         if not (1 <= self.gpu_system_index <= len(P.GPU_SYSTEMS)):
             errs.append("GPU System 종류가 기준 모델 목록(1~14)에 없습니다.")
+        if len({idx for idx, _ in self.systems}) != len(self.systems):
+            errs.append("같은 모델은 한 행에 수량을 합쳐 주세요.")
+        if any(not 1 <= idx <= len(P.GPU_SYSTEMS) or count <= 0 for idx, count in self.additional_systems):
+            errs.append("추가 GPU System 종류와 수량을 확인하세요.")
+        if not errs and len({P.GPU_SYSTEMS[i - 1].cooling for i, _ in self.systems}) > 1:
+            errs.append("냉각 방식이 같은 GPU System만 함께 계산할 수 있습니다.")
         if self.gpu_count <= 0:
             errs.append("GPU System 개수는 1 이상이어야 합니다.")
         if self.storage_tier not in (1, 2, 3):
@@ -136,10 +149,13 @@ def _size_table() -> list[tuple[float, float, float]]:
 
 def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> ModelResult:
     inputs.validate()
-    gpu = P.GPU_SYSTEMS[inputs.gpu_system_index - 1]
+    # 동일 센터를 공유하므로 용량과 투자비를 먼저 합산하고 공통 비용은 한 번만 계산한다.
+    fleet = [(P.GPU_SYSTEMS[idx - 1], count) for idx, count in sorted(inputs.systems)]
+    kw = sum(g.it_kw * n for g, n in fleet)
+    cooling = fleet[0][0].cooling
     tier_name, nw_ratio, storage_ratio = P.STORAGE_TIERS[inputs.storage_tier - 1]
-    is_dlc = gpu.cooling == P.DLC
-    n, fx = inputs.gpu_count, inputs.fx_krw_per_usd
+    is_dlc = cooling == P.DLC
+    fx = inputs.fx_krw_per_usd
 
     # ---- 일정 (●Input_Output C26:C41) ----
     c23 = inputs.commencement_date
@@ -159,9 +175,9 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
     labor_from = eomonth(c30, -2)
 
     # ---- IT 용량·센터 규모 (●Investment_Main K5:K8, ●DC_Cost C001) ----
-    k5 = excel_roundup(n * gpu.it_kw)
-    k6 = excel_roundup(n * (gpu.it_kw * storage_ratio))
-    k7 = excel_roundup(n * (gpu.it_kw * nw_ratio))
+    k5 = excel_roundup(kw)
+    k6 = excel_roundup(sum(n * (g.it_kw * storage_ratio) for g, n in fleet))
+    k7 = excel_roundup(sum(n * (g.it_kw * nw_ratio) for g, n in fleet))
     e31 = k5 + k6 + k7
     table = _size_table()
     x = e31 / 1000 / inputs.utilization
@@ -174,11 +190,12 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
     mult = g31 / 50  # J52 '센터 규모 배수'
 
     # ---- 투자비 (●Investment_Main X 열) ----
-    x5 = excel_round(n * gpu.price_usd * fx, -6)
-    storage_price = gpu.storage_price_usd[inputs.storage_tier - 1]
-    x6 = excel_round(n * storage_price * fx, -6)
+    hardware = sum(n * g.price_usd for g, n in fleet)
+    storage = sum(n * g.storage_price_usd[inputs.storage_tier - 1] for g, n in fleet)
+    x5 = excel_round(hardware * fx, -6)
+    x6 = excel_round(storage * fx, -6)
     i7 = vlookup_approx(e31 / 1000, P.AI_NW_RATIO)
-    x7 = excel_round((n * gpu.price_usd + n * storage_price) * i7 * fx, -6)
+    x7 = excel_round((hardware + storage) * i7 * fx, -6)
     land = _escalated(P.LAND["utility_mw"] * mult * share * P.LAND["per_mw"], c34, P.LAND["base"], P.LAND["annual"])
     it_share_mw = P.DC_BUILD["it_mw"] * mult * share
     x23 = _escalated(it_share_mw * P.DC_BUILD["per_mw"], c32, P.DC_BUILD["base"], P.DC_BUILD["annual"])
@@ -368,7 +385,7 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
         intermediate=dict(
             it_kw_total=e31, gpu_capex_krw=x5, storage_capex_krw=x6, ainw_capex_krw=x7, land_krw=land,
             dc_build_krw=x23, fitout_krw=x24, dlc_krw=x25, center_it_mw=h31, utility_mw=g31, share_a=share,
-            gpu_name=gpu.name, cooling=gpu.cooling, storage_tier_name=tier_name,
+            gpu_name=" + ".join(g.name for g, _ in fleet), cooling=cooling, storage_tier_name=tier_name,
         ),
         timeline=dict(
             commencement=c23.isoformat(), early_access=c27.isoformat(), fitout_start=c28.isoformat(),

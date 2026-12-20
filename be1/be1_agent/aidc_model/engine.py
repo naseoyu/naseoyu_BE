@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from . import params as P
+from .centers import CENTERS, modeled_pue
 from .excel_funcs import (
     add_months, days_in_month, eomonth, excel_round, excel_rounddown, excel_roundup, first_after, vlookup_approx,
 )
@@ -74,6 +75,7 @@ class ModelInputs:
     # 대표 필드는 기존 단일 입력과 호환한다. 추가 행은 모델 번호와 시스템 수로 보관한다.
     additional_systems: tuple[tuple[int, int], ...] = ()
     gpu_depreciation_years: int = P.GPU_DEP_YEARS
+    center_id: str | None = None
 
     @property
     def systems(self):
@@ -108,6 +110,14 @@ class ModelInputs:
             errs.append("데이터센터 가동률은 0 초과 100% 이하여야 합니다.")
         if self.dia_gbps is not None and self.dia_gbps <= 0:
             errs.append("DIA Bandwidth 는 0 보다 커야 합니다.")
+        if self.center_id is not None:
+            center = CENTERS.get(self.center_id)
+            if center is None:
+                errs.append("가상 데이터센터 A 또는 B를 선택하세요.")
+            elif not errs and any(P.GPU_SYSTEMS[i-1].cooling != center.cooling for i, _ in self.systems):
+                errs.append(f"{center.name}에서 지원하지 않는 GPU System입니다.")
+            elif self.utilization != P.MODEL_ASSUMPTION_UTILIZATION:
+                errs.append("가상 센터의 가동률은 모델 기본값을 사용합니다.")
         if errs:
             raise ModelInputError(" / ".join(errs))
 
@@ -179,12 +189,18 @@ def compute(inputs: ModelInputs) -> ModelResult:
     k6 = excel_roundup(sum(n * (g.it_kw * storage_ratio) for g, n in fleet))
     k7 = excel_roundup(sum(n * (g.it_kw * nw_ratio) for g, n in fleet))
     e31 = k5 + k6 + k7
-    table = _size_table()
-    x = e31 / 1000 / inputs.utilization
-    if x > table[-1][0] + 33:
-        raise ModelInputError("요청 IT 용량이 기준 모델의 최대 센터 규모(726MW)를 초과합니다.")
-    h31 = vlookup_approx(x, [(b, c) for b, c, _ in table])
-    g31 = vlookup_approx(h31, [(c, e) for _, c, e in table])
+    if inputs.center_id is not None:
+        center = CENTERS[inputs.center_id]
+        h31, g31 = center.it_mw, center.utility_mw
+        if e31 > h31 * 1000 * inputs.utilization:
+            raise ModelInputError(f"{center.name}의 IT 용량({h31}MW)을 초과합니다. GPU 수량을 줄여 주세요.")
+    else:
+        table = _size_table()
+        x = e31 / 1000 / inputs.utilization
+        if x > table[-1][0] + 33:
+            raise ModelInputError("요청 IT 용량이 기준 모델의 최대 센터 규모(726MW)를 초과합니다.")
+        h31 = vlookup_approx(x, [(b, c) for b, c, _ in table])
+        g31 = vlookup_approx(h31, [(c, e) for _, c, e in table])
     e32 = h31 * inputs.utilization * 1000 - e31
     share = e31 / (e31 + e32)  # F31 'A 사용 비중'
     mult = g31 / 50  # J52 '센터 규모 배수'
@@ -267,10 +283,7 @@ def compute(inputs: ModelInputs) -> ModelResult:
         # IT Load (C002) / PUE (C003)
         load = (e31 * P.IT_LOAD_RATIO + e32 * P.IT_LOAD_RATIO) * f_comm + (P.OFFICE_KW if f_opex else 0)
         p52 = load / mult
-        base = max(P.PUE_I52, p52)
-        air_pue = 1 + k52 * 0.035 / base + (0.344 * P.PUE_MONTH_WEIGHT[mon - 1]) * (1 - 0.22 * base / k52)
-        # 액체냉각 선택 시 모든 월에 DLC PUE 감소분을 적용한다.
-        pue = max(1.0, air_pue - P.DLC_PUE_REDUCTION) if is_dlc else air_pue
+        pue = modeled_pue(k52, p52, mon, is_dlc)
 
         # 1. 전력료 (●Electricity_Cost)
         if f_elec:

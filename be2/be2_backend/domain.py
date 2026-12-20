@@ -113,3 +113,10 @@ class UsageQuote(Model):
     systemUnit: str
     fxKrwPerUsd: float
     utilization: float
+    dataCenterId: Literal['A', 'B'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    dataCenterName: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    cooling: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    centerItCapacityMw: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    centerUtilityMw: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    requestedItKw: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    allocatedShare: float | None = Field(default=None, exclude_if=lambda v: v is None)

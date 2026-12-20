@@ -327,3 +327,45 @@ def test_operator_depreciation_choice_and_tenant_isolation(backend):
             d = r.json()['gpu_depreciation']
             assert d['years'] == years and d['remaining_months'] == (years-3)*12
     assert c.post(QUOTE,headers=guest(c,'tenant'),json={**TENANT,'gpuDepreciationYears':3}).status_code == 422
+
+
+def test_virtual_centers(backend):
+    c, _ = backend
+    centers = {a['id']: a for a in c.get('/v1/usage/centers').json()}
+    assert set(centers) == {'A', 'B'}
+    for center in centers.values():
+        assert [item['id'] for item in center['costAssumptions']] == list(range(1, 26))
+        assert center['costAssumptions'][0]['parameters']['basicKrwPerKwMonth'] == 8190
+        assert center['costAssumptions'][3]['parameters']['residents'] == 100
+    assert centers['A']['costAssumptions'][8]['parameters']['krwPerItMw'] == 0
+    assert centers['B']['costAssumptions'][8]['parameters']['krwPerItMw'] == 2_500_000_000
+    assert centers['A']['costAssumptions'][4] == centers['B']['costAssumptions'][4]
+    assert [g['id'] for g in centers['A']['gpuSystems']] == [1, 2, 7, 8]
+    assert [g['id'] for g in centers['B']['gpuSystems']] == [3, 4, 5, 6, 9, 10, 11, 12]
+    assert centers['A']['itCapacityMw'] == centers['B']['itCapacityMw'] == 33
+    headers = guest(c, 'tenant')
+    a = c.post(QUOTE, headers=headers, json={**TENANT,'dataCenterId':'A'})
+    assert a.status_code == 200, a.text
+    assert a.json()['usageQuote']['dataCenterId'] == 'A'
+    assert a.json()['usageQuote']['requestedItKw'] == 148
+    for tier in centers['A']['storageTiers']:
+        assert c.post(QUOTE, headers=headers, json={**TENANT,'dataCenterId':'A','storageCapacity':tier['name']}).status_code == 200
+    b_specs = {**TENANT, 'dataCenterId':'B','gpuSystemType':'5_NVIDIA DGX GB200 NVL72'}
+    b = c.post(QUOTE, headers=headers, json=b_specs)
+    assert b.status_code == 200, b.text
+    assert b.json()['usageQuote']['dataCenterId'] == 'B'
+    assert b.json()['usageQuote']['requestedItKw'] == 1945
+    for invalid in ({'dataCenterId':'B'}, {'dataCenterId':'X'}, {'dataCenterId':'A','gpuCount':'2697'}):
+        r = c.post(QUOTE, headers=headers, json={**TENANT, **invalid})
+        assert r.status_code == 422, r.text
+    assert c.post(QUOTE, headers=headers, json={**TENANT,'dataCenterId':'A','gpuCount':'2696'}).status_code == 200
+    # Fixed center also survives the member history round trip.
+    headers = member(c,'tenant')
+    r = c.post(QUOTE, headers=headers, json=b_specs)
+    entry = dict(id=str(uuid4()), runKey=3, sequenceNumber=1, title='B센터', memo='',
+                 analysisRequest='', timeframe='all', focusArea='all', aidcSpecs=b_specs,
+                 documents=[], result=r.json(), createdAt='2026-12-16T00:01:02Z')
+    url='/v1/dashboard-history/'+entry['id']
+    saved=c.put(url+'/revisions/1',headers=headers,json={'entry':entry})
+    assert saved.status_code == 201, saved.text
+    assert c.get(url,headers=headers).json()['snapshot']['entry']['aidcSpecs']['dataCenterId']=='B'

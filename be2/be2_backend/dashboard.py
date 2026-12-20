@@ -49,6 +49,7 @@ class AidcSpecs(FrontendModel):
     # Snapshot of the input, not a change to BE1 calculation semantics.
     gpuCount: str | None = None
     gpuSystems: list[GpuSystem] | None = Field(default=None, max_length=20)
+    dataCenterId: Literal["A", "B"] | None = Field(default=None, exclude_if=lambda v: v is None)
     marginRate: str | None = None
     gpuDepreciationYears: Literal[3, 4, 5] | None = None
 

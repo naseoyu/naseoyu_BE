@@ -1,4 +1,5 @@
 """Local integration of the two FE usage profiles. BE1 owns the cost model."""
+from dataclasses import replace
 from decimal import Decimal, ROUND_HALF_UP
 import json
 import re
@@ -47,7 +48,8 @@ class Conditions(SystemChoice):
     commencementDate: str = Field(pattern=r'^[0-9]{4}-[0-9]{2}-01$')
     usageDuration: str = Field(max_length=30)
     storageCapacity: Literal['최소형 PoC/추론중심 스토리지 필요량',
-                             '표준형 권장 스토리지 필요량', '대규모 학습량 스토리지 필요량']
+                             '표준형 권장 스토리지 필요량', '대규모 학습량 스토리지 필요량',
+                             '대규모 학습형 스토리지 필요량']
     diaBandwidth: str = Field(max_length=40)
     gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=12)
 
@@ -85,6 +87,8 @@ class OperatorConditions(Conditions):
 
 
 class TenantConditions(Conditions):
+    # 구버전 FE/이력과의 호환성: 신규 FE는 A 또는 B를 반드시 전송.
+    dataCenterId: Literal["A", "B"] | None = None
     # 회원·게스트 견적과 신규 이력은 모델 한 종류만 허용한다. 동일 모델 수량은 gpuCount로 지정한다.
     gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=1)
     marginRate: str = Field(pattern=r'^[0-9]{1,3}(\.[0-9]{1,4})?$')
@@ -94,6 +98,8 @@ def estimate_usage(body: TenantConditions) -> UsageQuote:
     """Use only requested service months. FE defines margin as a markup on cost."""
     from be1_agent.aidc_model import compute, params
     inputs = body.model_inputs()
+    if body.dataCenterId is not None:
+        inputs = replace(inputs, center_id=body.dataCenterId)
     result = compute(inputs)
     start = result.month_index(inputs.commencement_date)
     stop = start + inputs.usage_months
@@ -108,10 +114,19 @@ def estimate_usage(body: TenantConditions) -> UsageQuote:
     if total > 2**53 - 1:
         raise ValueError('예상 이용요금이 화면에서 정확히 표시할 수 있는 범위를 초과합니다.')
     average = int((Decimal(total) / inputs.usage_months).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+    center_fields = {}
+    if body.dataCenterId is not None:
+        from be1_agent.aidc_model.centers import CENTERS
+        center = CENTERS[body.dataCenterId]
+        center_fields = dict(dataCenterId=center.id, dataCenterName=center.name,
+                             cooling=center.cooling, centerItCapacityMw=center.it_mw,
+                             centerUtilityMw=center.utility_mw,
+                             requestedItKw=result.intermediate['it_kw_total'],
+                             allocatedShare=result.intermediate['share_a'])
     return UsageQuote(accountType='tenant', currency='KRW', usageMonths=inputs.usage_months, marginRate=body.marginRate,
                       baseCost=base, markup=markup, totalFee=total, averageMonthlyFee=average,
                       systemUnit=' / '.join(params.GPU_SYSTEMS[i - 1].unit for i, _ in inputs.systems),
-                      fxKrwPerUsd=inputs.fx_krw_per_usd, utilization=inputs.utilization)
+                      fxKrwPerUsd=inputs.fx_krw_per_usd, utilization=inputs.utilization, **center_fields)
 
 
 def usage_result(body: TenantConditions) -> FrontendResult:
@@ -125,6 +140,8 @@ def usage_result(body: TenantConditions) -> FrontendResult:
                f'시스템 구성은 {quote.systemUnit}입니다. '
                f'모델 가정은 환율 {quote.fxKrwPerUsd:,.0f}원/USD, 가동률 {quote.utilization:.0%}입니다. '
                '실제 계약 요금과 다를 수 있습니다.')
+    if quote.dataCenterId is not None:
+        summary = f"{quote.dataCenterName} (IT {quote.centerItCapacityMw}MW / 수전 {quote.centerUtilityMw}MW) · " + summary
     if len(body.gpuSystems or []) > 1:
         summary += ' 동일 센터·기간·회선 기준이며 혼합 냉각 시 액체냉각 공사 일정과 전력 비중을 적용한 추정치입니다.'
     metrics = [('예상 이용요금', quote.totalFee, '전체 사용 기간'),
@@ -208,6 +225,14 @@ def usage_routes(database, firebase_member, firebase_enabled):
             if not account or not account.account_type:
                 raise HTTPException(409, '로그인할 때 이용 유형을 선택해 주세요.')
             return account.account_type
+
+    @routes.get('/centers')
+    def centers():
+        try:
+            from be1_agent.aidc_model.centers import CENTERS
+        except ModuleNotFoundError as exc:
+            raise HTTPException(503, 'BE1 가상 센터 모델을 사용할 수 없습니다.') from exc
+        return [center.public() for center in CENTERS.values()]
 
     @routes.post('/guests', status_code=201)
     def guest(body: GuestChoice, response: Response) -> GuestToken:

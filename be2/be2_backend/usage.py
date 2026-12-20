@@ -84,6 +84,8 @@ class OperatorConditions(Conditions):
 
 
 class TenantConditions(Conditions):
+    # 회원·게스트 견적과 신규 이력은 모델 한 종류만 허용한다. 동일 모델 수량은 gpuCount로 지정한다.
+    gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=1)
     marginRate: str = Field(pattern=r'^[0-9]{1,3}(\.[0-9]{1,4})?$')
 
 

@@ -73,7 +73,8 @@ def test_full_flow_upload_select_analyze_report(client):
     assert applied == ["공업용수(냉각)"]
 
     report = client.get(f"/v1/analyses/{run['id']}/report").json()
-    assert len(report["blocks"]) == 6
+    assert len(report["blocks"]) == 7
+    assert "미상각 장부가액" in report["blocks"][-1]["text"]
     with client.stream("GET", run["events_url"]) as s:
         body = "".join(s.iter_text())
     assert "event: progress" in body and "event: report_block" in body and "event: completed" in body

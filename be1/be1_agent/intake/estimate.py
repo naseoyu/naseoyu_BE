@@ -15,7 +15,7 @@ from .assess import MISSING_STATUSES, Grid
 from .catalog import ITEMS
 from .specs import SPEC_LABELS, ParsedSpecs
 
-VERIFICATION_NOTE = "Python 재현 수식을 Excel 재계산 결과(6개 입력 시나리오 × 25개 항목 × 6개 기간)와 대조해 1원 이내 일치를 확인했습니다."
+VERIFICATION_NOTE = "원본 Excel 기반 수식에 최종 GPU·FE 정책을 적용한 개정 모델 추정치입니다. 개정 전 Excel 금액과 달라질 수 있습니다."
 LIQUID_COOLING_ITEMS = {9, 19}
 
 

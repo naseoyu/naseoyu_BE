@@ -3,7 +3,8 @@
 원본: AIDC_데이터기반_비용예측_대시보드.xlsx (원본은 수정하지 않음)
 - 여기 값은 '모델 가정값'이다. 사용자별 입력(가동 시점, 사용 기간, GPU 종류·개수, 스토리지, DIA)은
   ModelInputs 로 받고, 아래 상수는 모델이 고정한 단가·요율·일정 규칙이다.
-- 값이 바뀌면 tools/build_excel_fixtures.ps1 로 기준값을 다시 만들고 tests/test_aidc_model.py 로 확인한다.
+- 최종 GPU 자료 및 FE 가정(환율 1,300원, 연 3%)이 기존 Excel fixture보다 우선한다.
+- 기존 Excel fixture는 변경 전 검증 자료로 보존한다.
 """
 from __future__ import annotations
 
@@ -17,11 +18,12 @@ COMMENCEMENT_MAX = date(2030, 12, 31)  # ●Reference!B20
 USAGE_MONTHS_MAX = 60  # ●Input_Output!D38 (60 초과 시 Error)
 DLC = "Direct Liquid Cooling"
 AIR = "Air Cooling"
+ANNUAL_ESCALATION = 0.03  # FE 기본 산정 가정: 연 3%
 
 
 @dataclass(frozen=True)
 class GpuSystem:
-    index: int  # ●GPU_Investment!AF (Investment_Main!B5 콤보 연결값)
+    index: int  # 최종 GPU_Main 번호
     name: str  # AG
     unit: str  # AH
     it_kw: float  # AJ 시스템/랙 IT 전력(kW)
@@ -30,22 +32,20 @@ class GpuSystem:
     storage_price_usd: tuple[float, float, float]  # AP, AQ, AR (스토리지 등급 1~3)
 
 
-# ●GPU_Investment!AF5:AR18
+# gpu_시스템 (최종).xlsx — GPU_Main!B3:AB14 (FE와 1~12 번호 동일)
 GPU_SYSTEMS: tuple[GpuSystem, ...] = (
-    GpuSystem(1, "1_NVIDIA DGX H100", "8 GPU / 1 server", 10.5, AIR, 400_000, (16_000, 50_000, 140_000)),
-    GpuSystem(2, "2_NVIDIA DGX H200", "8 GPU / 1 server", 10.5, AIR, 500_000, (16_000, 50_000, 140_000)),
-    GpuSystem(3, "3_NVIDIA DGX GB200", "4 GPU + 2 Grace CPU / compute tray", 7, DLC, 200_000, (14_000, 39_000, 110_000)),
-    GpuSystem(4, "4_NVIDIA DGX GB300", "4 GPU + 2 Grace CPU / compute tray", 8, DLC, 280_000, (14_000, 39_000, 110_000)),
+    GpuSystem(1, "1_NVIDIA DGX H100", "8 GPU / 1 server", 10.2, AIR, 400_000, (16_000, 50_000, 140_000)),
+    GpuSystem(2, "2_NVIDIA DGX H200", "8 GPU / 1 server", 10.2, AIR, 500_000, (16_000, 50_000, 140_000)),
+    GpuSystem(3, "3_NVIDIA DGX GB200", "4 GPU + 2 Grace CPU / compute tray", 6.7, DLC, 200_000, (14_000, 39_000, 110_000)),
+    GpuSystem(4, "4_NVIDIA DGX GB300", "4 GPU + 2 Grace CPU / compute tray", 7.5, DLC, 280_000, (14_000, 39_000, 110_000)),
     GpuSystem(5, "5_NVIDIA DGX GB200 NVL72", "72 GPU / 1 rack", 135, DLC, 3_200_000, (175_000, 475_000, 1_300_000)),
     GpuSystem(6, "6_NVIDIA DGX GB300 NVL72", "72 GPU / 1 rack", 142, DLC, 4_400_000, (175_000, 475_000, 1_300_000)),
-    GpuSystem(7, "7_NVIDIA DGX Vera Rubin NVL72", "72 GPU / 1 rack", 227, DLC, (7.8 + 8.8) / 2 * 1_000_000, (175_000, 475_000, 1_300_000)),
-    GpuSystem(8, "8_NVIDIA DGX Vera Rubin NVL576", "576 GPU / 8 racks", 1850, DLC, (62.4 + 70.4) / 2 * 1_000_000, (1_350_000, 3_800_000, 10_500_000)),
-    GpuSystem(9, "9_OEM HGX H100", "8 GPU / Dell 6U or Supermicro 8U server", 10.5, AIR, 312_500, (16_000, 50_000, 140_000)),
-    GpuSystem(10, "10_OEM HGX H200", "8 GPU / Dell 6U or Supermicro 8U server", 10.5, AIR, 461_500, (16_000, 50_000, 140_000)),
-    GpuSystem(11, "11_OEM HGX GB200", "4 GPU + 2 Grace CPU / 1U liquid-cooled node", 7.5, DLC, 177_500, (14_000, 39_000, 110_000)),
-    GpuSystem(12, "12_OEM HGX GB300", "4 GPU + 2 Grace CPU / liquid-cooled compute tray", 8, DLC, 245_000, (14_000, 39_000, 110_000)),
-    GpuSystem(13, "13_OEM HGX GB200 NVL72", "72 GPU / 1 rack", 135, DLC, 3_200_000, (175_000, 475_000, 1_300_000)),
-    GpuSystem(14, "14_OEM HGX GB300 NVL72", "72 GPU / 1 rack", 142, DLC, 4_400_000, (175_000, 475_000, 1_300_000)),
+    GpuSystem(7, "7_OEM HGX H100", "8 GPU / Dell 6U or Supermicro 8U server", 10.2, AIR, 312_500, (16_000, 50_000, 140_000)),
+    GpuSystem(8, "8_OEM HGX H200", "8 GPU / Dell 6U or Supermicro 8U server", 10.2, AIR, 461_500, (16_000, 50_000, 140_000)),
+    GpuSystem(9, "9_OEM HGX GB200", "4 GPU + 2 Grace CPU / 1U liquid-cooled node", 6.7, DLC, 177_500, (14_000, 39_000, 110_000)),
+    GpuSystem(10, "10_OEM HGX GB300", "4 GPU + 2 Grace CPU / liquid-cooled compute tray", 7.5, DLC, 245_000, (14_000, 39_000, 110_000)),
+    GpuSystem(11, "11_OEM HGX GB200 NVL72", "72 GPU / 1 rack", 135, DLC, 3_200_000, (175_000, 475_000, 1_300_000)),
+    GpuSystem(12, "12_OEM HGX GB300 NVL72", "72 GPU / 1 rack", 142, DLC, 4_400_000, (175_000, 475_000, 1_300_000)),
 )
 
 # ●Reference!B53:D55 (등급 1~3) — (이름, NW 전력비율 C열, 스토리지 전력비율 D열)
@@ -63,15 +63,14 @@ SIZE_ROWS = 23
 
 # ●Investment_Main 단가·기준시점·연인상율 (P, R, U 열)
 GPU_PRICE_BASE_DATE = date(2026, 10, 1)  # R5 (U5=0: 인상 없음)
-LAND = dict(per_mw=2_000_000_000, base=date(2024, 1, 1), annual=0.05, utility_mw=50)  # row 13/22
-DC_BUILD = dict(per_mw=17_000_000_000, base=date(2025, 1, 1), annual=0.051, it_mw=33, months=26)  # row 14/23 (I13=33 고정)
-FITOUT = dict(per_mw=500_000_000, base=date(2026, 1, 1), annual=0.051, months_dlc=10, months_air=6)  # row 15/24, M15
-DLC_BUILD = dict(per_mw=2_500_000_000, base=date(2026, 1, 1), annual=0.051)  # row 16/25
+DC_BUILD = dict(per_mw=17_000_000_000, base=date(2025, 1, 1), annual=ANNUAL_ESCALATION, it_mw=33, months=26)  # row 14/23 (I13=33 고정)
+FITOUT = dict(per_mw=500_000_000, base=date(2026, 1, 1), annual=ANNUAL_ESCALATION, months_dlc=10, months_air=6)  # row 15/24, M15
+DLC_BUILD = dict(per_mw=2_500_000_000, base=date(2026, 1, 1), annual=ANNUAL_ESCALATION)  # row 16/25
 # 감가상각 (●Investment_Main!G38:H42, ●Depreciation!F 열)
 DC_DEP_BLOCKS = ((40, 0.44), (20, 0.43), (8, 0.13))
 FITOUT_DEP_YEARS = 8
 DLC_DEP_YEARS = 8
-GPU_DEP_YEARS = 8  # ●Depreciation '4_GPU투자' F열=8 (Investment_Main!G32 표기는 5 → 불일치, docs 참고)
+GPU_DEP_YEARS = 5  # GPU·스토리지·AI NW 정액상각 60개월 기본값 (구축자 3~5년 선택, 이용자 5년 고정)
 DEP_TABLE_MONTHS = 96  # ●Depreciation 각 블록 D8:D103 (2025-01~2032-12)
 
 # ●DC_Cost C002 / C003 / C004
@@ -82,7 +81,7 @@ PUE_I52 = 58.8
 DLC_PUE_REDUCTION = 0.12  # E68
 
 # ●Electricity_Cost (일반용전력(을) 고압B, 선택요금 3 — F60=3)
-ELEC_ANNUAL_ESCALATION = 0.032  # F4
+ELEC_ANNUAL_ESCALATION = ANNUAL_ESCALATION  # F4
 ELEC_BASE_YEAR = 2025  # $F11
 ELEC_BASIC_RATE = 8190  # row 23 (월별 고정, 인상 미적용)
 # row 24~26: 2025년 1~12월 기준 단가(원/kWh). 이후는 ROUND(기준*(1+인상율),1)
@@ -106,13 +105,13 @@ ELEC_VAT = 0.10  # row 99
 FUEL_COMMISSIONING = (450_000_000, 950_000_000)  # F88, F89 (준공 다음 달 1회)
 FUEL_SAFETY = 80_000_000  # F90 — 수식은 행16(1년 주기) 플래그 사용 (라벨은 1회/3년)
 FUEL_NOLOAD = 25_000_000  # F91 — 수식은 행17(3년 주기) 플래그 사용 (라벨은 1회/1년)
-FUEL_BASE_YEAR, FUEL_ESC = 2025, 0.02
+FUEL_BASE_YEAR, FUEL_ESC = 2025, ANNUAL_ESCALATION
 
 # C007 상수도(식수)
 DRINK_RESIDENTS, DRINK_LPD = 100, 50  # H98, G98
 DRINK_WATER_TABLE = [(0, 1100), (51, 1300), (101, 1500), (301, 1600)]  # I98:J101
 DRINK_SEWER_TABLE = [(0, 1500), (51, 1900), (101, 2100), (301, 2300)]  # I98:K101
-DRINK_ESC, DRINK_BASE_YEAR = 0.03, 2025
+DRINK_ESC, DRINK_BASE_YEAR = ANNUAL_ESCALATION, 2025
 
 # C008 공업용수(냉각용)
 COOL_UT_RATIO = 0.30  # row 110
@@ -123,38 +122,38 @@ COOL_PRICE = 498  # F116 원/톤
 COOL_SEWER_SHARE = 0.16  # row 117
 COOL_SEWER_TABLE = [(0, 1100), (50, 1330), (100, 1500), (300, 1620)]  # H109:I112
 COOL_MONTH_CORR = (0.75, 0.75, 0.8, 0.8, 0.9, 0.9, 1, 1, 0.9, 0.8, 0.75, 0.75)  # K109:L120
-COOL_ESC, COOL_BASE_YEAR = 0.03, 2026  # F122, J122
+COOL_ESC, COOL_BASE_YEAR = ANNUAL_ESCALATION, 2026  # F122, J122
 
 # C009 인건비(정규직): (월 금액, 발생 플래그) 임금 인상 3%/년, 기준 2025
 LABOR_ROWS = ((10 * 180_000_000 / 12, "commencement"), (2 * 180_000_000 / 12, "labor"), (2 * 180_000_000 / 12, "labor"),
               (2 * 180_000_000 / 12, "labor"), (120_000_000 * 1.8 / 12, "labor"))
-LABOR_ESC, LABOR_BASE_YEAR = 0.03, 2025
+LABOR_ESC, LABOR_BASE_YEAR = ANNUAL_ESCALATION, 2025
 # C010 외주용역비_시설운영 (M/M × 단가 / 12)
 FACILITY_OUTSOURCE_MONTHLY = (8 * 105_000_000 / 12, 8 * 71_000_000 / 12, 6 * 57_000_000 / 12, 3 * 41_000_000 / 12)
 # C011 외주용역비_NW운영
 NW_OUTSOURCE_MONTHLY = 8 * 75_000_000 / 12
-OUTSOURCE_ESC, OUTSOURCE_BASE_YEAR = 0.03, 2025
+OUTSOURCE_ESC, OUTSOURCE_BASE_YEAR = ANNUAL_ESCALATION, 2025
 
-# C012 / C014 / C015 수선유지비 (연 금액, 적용 기간 플래그). 인상 2%/년, 기준 2025
+# C012 / C014 / C015 수선유지비 (연 금액, 적용 기간 플래그). 인상 3%/년, 기준 2025
 MAINT_BUILDING = ((5_000_000, ("y1_3",)), (60_000_000, ("y4_15",)), (72_000_000, ("y16_20",)),
                   (84_000_000, ("y21_30",)), (96_000_000, ("y31",)))
 MAINT_POWER = ((120_000_000, ("y4_15", "y1_3")), (144_000_000, ("y16_20",)), (168_000_000, ("y21_30",)),
                (192_000_000, ("y31",)))
 MAINT_ENV = ((5_000_000, ("y1_3",)), (195_000_000, ("y4_15",)), (234_000_000, ("y16_20",)),
              (273_000_000, ("y21_30",)), (312_000_000, ("y31",)))
-MAINT_ESC, MAINT_BASE_YEAR = 0.02, 2025
+MAINT_ESC, MAINT_BASE_YEAR = ANNUAL_ESCALATION, 2025
 # C013 수선유지비_기타: CRAH 필터(년 2회, 1회 금액) + 수선비 기타(월)
 MAINT_OTHER_FILTERS = (5000 * 7500, 5000 * 10000, 760 * 7500, 760 * 10000)
 MAINT_OTHER_MONTHLY = 380_000_000 / 12
 # C016 수선유지비_NW설비
 NW_EQUIP_INVEST = 1_502_895_329 + 584_223_111  # E210
 NW_EQUIP_PRICE_YEAR = 2028  # F208
-NW_EQUIP_ESC, NW_EQUIP_RATE = 0.02, 0.02  # J, K
+NW_EQUIP_ESC, NW_EQUIP_RATE = ANNUAL_ESCALATION, 0.02  # J, K
 NW_EQUIP_CYCLE_MONTHS, NW_EQUIP_START_AFTER, NW_EQUIP_ROUNDS = 144, 96, 5
 # C017 수선유지비_제조사유지보수 (연 금액) 인상 3%/년, 기준 2026
 MAKER_MAINT_ANNUAL = (10_000_000, 500_000_000, 18_000_000, 18_000_000, 47_000_000, 200_000_000,
                       125_000_000, 280_000_000, 310_000_000)
-MAKER_ESC, MAKER_BASE_YEAR = 0.03, 2026
+MAKER_ESC, MAKER_BASE_YEAR = ANNUAL_ESCALATION, 2026
 # C018 수선유지비_액체냉각: (투자비 비중, 유지보수요율)
 DLC_MAINT_PARTS = ((0.25, 0.01), (0.35, 0.02), (0.40, 0.05))
 # C019 소모품비_시설운영
@@ -166,18 +165,18 @@ NW_CONSUMABLE_MONTHLY = 300_000
 CENTER_FEE_ANNUAL = 170_000_000
 # C022 지급수수료_인증검사
 CERT_CONSULT, CERT_AUDIT = 80_000_000, 8_000_000
-# C023 보험료 (연)
+# C023 보험료 (연 비용 추정액 고정(0%))
 INSURANCE_ANNUAL = (30_000_000, 25_000_000)
-# C024 세금과공과 (연, 인상 0)
+# C024 세금과공과 (연 비용 추정액 고정(0%))
 TAX_ANNUAL = (2_300_000, 28_000_000)
-GENERIC_ESC, GENERIC_BASE_YEAR = 0.02, 2025
+GENERIC_ESC, GENERIC_BASE_YEAR = ANNUAL_ESCALATION, 2025
 # C024 인터넷전용회선서비스: 1Gbps 당 월요금 (공유 비중 미적용, 인상 0)
 DIA_PER_GBPS_MONTHLY = 3_500_000
 
 # 모델 기본 가정값 (Excel 현재 입력) — 사용자 기본값으로 쓰지 않고 검증·표시용으로만 사용
 EXCEL_DEFAULT_INPUTS = dict(
     commencement_date=date(2026, 10, 1), usage_months=60, gpu_system_index=5, gpu_count=100,
-    storage_tier=2, dia_gbps=2, fx_krw_per_usd=1330.0, utilization=1.0,
+    storage_tier=2, dia_gbps=2, fx_krw_per_usd=1300.0, utilization=1.0,
 )
-MODEL_ASSUMPTION_FX = 1330.0  # ●Input_Output!C6 (시장 환율 아님)
+MODEL_ASSUMPTION_FX = 1300.0  # ●Input_Output!C6 (시장 환율 아님)
 MODEL_ASSUMPTION_UTILIZATION = 1.0  # ●Input_Output!C7

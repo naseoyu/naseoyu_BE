@@ -49,7 +49,7 @@ class Conditions(SystemChoice):
     storageCapacity: Literal['최소형 PoC/추론중심 스토리지 필요량',
                              '표준형 권장 스토리지 필요량', '대규모 학습량 스토리지 필요량']
     diaBandwidth: str = Field(max_length=40)
-    gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=14)
+    gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=12)
 
     def model_inputs(self):
         # 기존 단일 필드는 목록의 첫 행과 일치해야 한다.
@@ -80,6 +80,7 @@ class Conditions(SystemChoice):
 
 
 class OperatorConditions(Conditions):
+    gpuDepreciationYears: Literal[3, 4, 5] = 5
     datacenterName: str | None = Field(default=None, max_length=100)
 
 
@@ -131,7 +132,7 @@ def usage_result(body: TenantConditions) -> FrontendResult:
                ('기준 원가', quote.baseCost, '사용 월의 25개 원가 항목 합계'),
                ('마진 금액', quote.markup, f'원가의 {quote.marginRate}%')]
     return FrontendResult(appliedScopeLabel='GPU·데이터센터 이용요금', executiveSummary=summary,
-                          usageQuote=quote, modelUsed='BE1 AIDC · 원가 가산 방식 v1',
+                          usageQuote=quote, modelUsed='BE1 AIDC · 원가 가산 방식 v3 (최종 GPU·상각 5년·환율 1300·보험/세금 0%·기타 인상 3%)',
                           keyMetrics=[KeyMetric(label=name, value=f'{value:,}원', context=note)
                                       for name, value, note in metrics],
                           highlightedItemNumbers=[], itemInsights=[], documentInsights=[], recommendations=[])
@@ -169,7 +170,7 @@ def validate_legacy_preview(raw):
     systems = specs.get('gpuSystems')
     if systems is None or systems == []:
         return
-    if not isinstance(systems, list) or len(systems) > 14 or not isinstance(systems[0], dict):
+    if not isinstance(systems, list) or len(systems) > 12 or not isinstance(systems[0], dict):
         raise HTTPException(422, 'GPU System 목록을 확인하세요.')
     if len(systems) > 1:
         try:

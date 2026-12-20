@@ -50,6 +50,7 @@ class AidcSpecs(FrontendModel):
     gpuCount: str | None = None
     gpuSystems: list[GpuSystem] | None = Field(default=None, max_length=20)
     marginRate: str | None = None
+    gpuDepreciationYears: Literal[3, 4, 5] | None = None
 
 
 class KeyMetric(FrontendModel):

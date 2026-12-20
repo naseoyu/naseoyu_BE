@@ -51,7 +51,7 @@ def test_actual_only_monthly_runs_timeseries(tmp_path):
     assert r["metrics"]["total_approved_estimate_krw"] == "0"
     assert "공업용수(냉각)" in ts["meta"]["items_excluded_partial"]  # 일부 월 누락 항목은 시계열 제외
     assert [b["id"] for b in r["report"]["blocks"]] == ["s1-overview", "s2-data-quality", "s3-cost-analysis",
-                                                         "s4-timeseries", "s5-recommendations", "s6-summary"]
+                                                         "s4-timeseries", "s5-recommendations", "s6-summary", "gpu-depreciation"]
     stages = [p["stage"] for k, p in events if k == "progress"]
     assert all(re.fullmatch(r"[a-z_]{1,24}", s) for s in stages)
     assert stages[0] == "input_received" and "ts_parameter_evaluation" in stages and stages[-1] == "report_generation"

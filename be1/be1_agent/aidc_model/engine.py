@@ -2,8 +2,7 @@
 
 - 월 단위(2025-01 = 1번 열)로 25개 비용 항목을 계산한 뒤 ●PL 과 같은 방식으로 Y-1 ~ Y+4 구간 합계를 만든다.
 - 입력은 사용자 데이터센터 조건(ModelInputs). Excel 에 입력돼 있던 특정 조건의 결과를 복사하지 않는다.
-- Excel 수식의 의심스러운 동작(예: PUE 참조 셀 상대참조)은 '재현'한다. 검증 기준이 Excel 이기 때문이며,
-  목록은 docs/be1/excel_model_mapping.md '원본 수식 이상 징후'에 기록한다.
+- 프로젝트 최종 GPU 데이터 및 연 3% 인상률을 적용한다. 액체냉각 PUE와 유지보수비 중복 배분 오류는 수정한다.
 """
 from __future__ import annotations
 
@@ -65,7 +64,7 @@ class ModelInputError(ValueError):
 class ModelInputs:
     commencement_date: date  # ●Input_Output!C23 (월 1일)
     usage_months: int  # C38 (1~60)
-    gpu_system_index: int  # ●Investment_Main!B5 (1~14)
+    gpu_system_index: int  # 최종 GPU_Main 번호 (1~12)
     gpu_count: int  # ●Input_Output!C55
     storage_tier: int  # ●Investment_Main!B6 (1~3)
     dia_gbps: float | None = None  # C66 (항목 2 에만 필요)
@@ -74,6 +73,7 @@ class ModelInputs:
 
     # 대표 필드는 기존 단일 입력과 호환한다. 추가 행은 모델 번호와 시스템 수로 보관한다.
     additional_systems: tuple[tuple[int, int], ...] = ()
+    gpu_depreciation_years: int = P.GPU_DEP_YEARS
 
     @property
     def systems(self):
@@ -89,13 +89,15 @@ class ModelInputs:
         if not (1 <= self.usage_months <= P.USAGE_MONTHS_MAX):
             errs.append("사용 기간은 1~60개월이어야 합니다 (모델 제약).")
         if not (1 <= self.gpu_system_index <= len(P.GPU_SYSTEMS)):
-            errs.append("GPU System 종류가 기준 모델 목록(1~14)에 없습니다.")
+            errs.append("GPU System 종류가 기준 모델 목록(1~12)에 없습니다.")
         if len({idx for idx, _ in self.systems}) != len(self.systems):
             errs.append("같은 모델은 한 행에 수량을 합쳐 주세요.")
         if any(not 1 <= idx <= len(P.GPU_SYSTEMS) or count <= 0 for idx, count in self.additional_systems):
             errs.append("추가 GPU System 종류와 수량을 확인하세요.")
         if not errs and len({P.GPU_SYSTEMS[i - 1].cooling for i, _ in self.systems}) > 1:
             errs.append("냉각 방식이 같은 GPU System만 함께 계산할 수 있습니다.")
+        if type(self.gpu_depreciation_years) is not int or self.gpu_depreciation_years not in (3, 4, 5):
+            errs.append("GPU 감가상각 기간은 3~5년 중 하나여야 합니다.")
         if self.gpu_count <= 0:
             errs.append("GPU System 개수는 1 이상이어야 합니다.")
         if self.storage_tier not in (1, 2, 3):
@@ -147,7 +149,7 @@ def _size_table() -> list[tuple[float, float, float]]:
     return [(b[k], c[k], e[k]) for k in range(P.SIZE_ROWS)]
 
 
-def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> ModelResult:
+def compute(inputs: ModelInputs) -> ModelResult:
     inputs.validate()
     # 동일 센터를 공유하므로 용량과 투자비를 먼저 합산하고 공통 비용은 한 번만 계산한다.
     fleet = [(P.GPU_SYSTEMS[idx - 1], count) for idx, count in sorted(inputs.systems)]
@@ -165,8 +167,6 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
     c30 = eomonth(c28, -1)  # 건축 준공일
     c31 = first_after(eomonth(c30, -3))  # 수전 개시일
     c32 = first_after(eomonth(c30, -P.DC_BUILD["months"]))  # 착공일
-    c33 = first_after(eomonth(c32, -11))
-    c34 = first_after(eomonth(c33, -2))  # 부지 매입일
     c41 = eomonth(c23, inputs.usage_months - 1)  # 사용 종료일
     e8 = first_after(c30)  # 준공 다음 날(첫 경상운영 월)
     f8, g8 = e8.month, e8.year
@@ -189,14 +189,13 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
     share = e31 / (e31 + e32)  # F31 'A 사용 비중'
     mult = g31 / 50  # J52 '센터 규모 배수'
 
-    # ---- 투자비 (●Investment_Main X 열) ----
+    # ---- 감가상각 및 유지비 산정용 투자비 (●Investment_Main X 열) ----
     hardware = sum(n * g.price_usd for g, n in fleet)
     storage = sum(n * g.storage_price_usd[inputs.storage_tier - 1] for g, n in fleet)
     x5 = excel_round(hardware * fx, -6)
     x6 = excel_round(storage * fx, -6)
     i7 = vlookup_approx(e31 / 1000, P.AI_NW_RATIO)
     x7 = excel_round((hardware + storage) * i7 * fx, -6)
-    land = _escalated(P.LAND["utility_mw"] * mult * share * P.LAND["per_mw"], c34, P.LAND["base"], P.LAND["annual"])
     it_share_mw = P.DC_BUILD["it_mw"] * mult * share
     x23 = _escalated(it_share_mw * P.DC_BUILD["per_mw"], c32, P.DC_BUILD["base"], P.DC_BUILD["annual"])
     x24 = _escalated(it_share_mw * P.FITOUT["per_mw"], c28, P.FITOUT["base"], P.FITOUT["annual"])
@@ -221,7 +220,7 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
             out[item][i] += monthly
 
     gpu_dep_start = dep_start(c23)
-    add_straight_line(6, gpu_total, gpu_dep_start, P.GPU_DEP_YEARS)
+    add_straight_line(6, gpu_total, gpu_dep_start, inputs.gpu_depreciation_years)
     dc_dep_start = dep_start(first_after(eomonth(c30, -1)))  # K37 = EOMONTH(준공일,-1)+1
     for years, ratio in P.DC_DEP_BLOCKS:
         add_straight_line(7, x23 * ratio, dc_dep_start, years)
@@ -270,11 +269,8 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
         p52 = load / mult
         base = max(P.PUE_I52, p52)
         air_pue = 1 + k52 * 0.035 / base + (0.344 * P.PUE_MONTH_WEIGHT[mon - 1]) * (1 - 0.22 * base / k52)
-        if replicate_excel_quirks:
-            # Electricity_Cost!F46 의 Investment_Main!L16 참조가 상대참조라 2번째 월부터 Air PUE 가 적용됨
-            pue = air_pue - P.DLC_PUE_REDUCTION if (i == 0 and is_dlc) else air_pue
-        else:
-            pue = air_pue - P.DLC_PUE_REDUCTION if is_dlc else air_pue
+        # 액체냉각 선택 시 모든 월에 DLC PUE 감소분을 적용한다.
+        pue = max(1.0, air_pue - P.DLC_PUE_REDUCTION) if is_dlc else air_pue
 
         # 1. 전력료 (●Electricity_Cost)
         if f_elec:
@@ -335,9 +331,10 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
         # 18. 수선유지비_제조사유지보수
         if e8 <= s:
             out[18][i] = sum(a / 12 for a in P.MAKER_MAINT_ANNUAL) * (1 + P.MAKER_ESC) ** (y - P.MAKER_BASE_YEAR) * mult * share
-        # 19. 수선유지비_액체냉각 (투자비가 이미 비중 반영인데 다시 비중을 곱함 — Excel 그대로)
-        if c23 <= s:
-            out[19][i] = dlc_monthly * mult * share
+        # 19. 수선유지비_액체냉각: x25에는 이미 규모·사용 비중을 반영했다.
+        # 재배분하지 않고 가동연도 이후 연 3% 인상한다.
+        if is_dlc and c23 <= s:
+            out[19][i] = dlc_monthly * (1 + P.ANNUAL_ESCALATION) ** (y - c23.year)
         # 20. 소모품비_시설운영
         g_esc = (1 + P.GENERIC_ESC) ** (y - P.GENERIC_BASE_YEAR)
         cons = (P.CONSUMABLE_FIRST_YEAR / 12 * g_esc if e8 <= s <= consumable_first_end else 0) \
@@ -354,7 +351,7 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
         out[23][i] = cert * mult * share
         # 24. 보험료
         if c23 <= s:
-            out[24][i] = sum(a / 12 for a in P.INSURANCE_ANNUAL) * g_esc * mult * share
+            out[24][i] = sum(a / 12 for a in P.INSURANCE_ANNUAL) * mult * share
 
     # ---- ●PL 구간 (●DC_Cost E3, H3, I3, J3, F18:K25) ----
     e3 = excel_round((c23 - P.TIMELINE_ORIGIN).days / (365 / 12), 0)
@@ -383,13 +380,20 @@ def compute(inputs: ModelInputs, *, replicate_excel_quirks: bool = True) -> Mode
     return ModelResult(
         inputs=inputs, month_starts=months, monthly=out, periods=periods, matrix=matrix,
         intermediate=dict(
-            it_kw_total=e31, gpu_capex_krw=x5, storage_capex_krw=x6, ainw_capex_krw=x7, land_krw=land,
+            it_kw_total=e31, gpu_capex_krw=x5, storage_capex_krw=x6, ainw_capex_krw=x7,
             dc_build_krw=x23, fitout_krw=x24, dlc_krw=x25, center_it_mw=h31, utility_mw=g31, share_a=share,
+            gpu_depreciation=dict(
+                years=inputs.gpu_depreciation_years, analysis_months=inputs.usage_months,
+                capex_krw=gpu_total, monthly_krw=gpu_total/(inputs.gpu_depreciation_years*12),
+                accumulated_krw=gpu_total*min(inputs.usage_months, inputs.gpu_depreciation_years*12)/(inputs.gpu_depreciation_years*12),
+                remaining_months=max(0, inputs.gpu_depreciation_years*12-inputs.usage_months),
+                remaining_book_value_krw=gpu_total*max(0, inputs.gpu_depreciation_years*12-inputs.usage_months)/(inputs.gpu_depreciation_years*12),
+            ),
             gpu_name=" + ".join(g.name for g, _ in fleet), cooling=cooling, storage_tier_name=tier_name,
         ),
         timeline=dict(
             commencement=c23.isoformat(), early_access=c27.isoformat(), fitout_start=c28.isoformat(),
             completion=c30.isoformat(), utility_energization=c31.isoformat(), construction_start=c32.isoformat(),
-            land_purchase=c34.isoformat(), usage_end=c41.isoformat(),
+            usage_end=c41.isoformat(),
         ),
     )

@@ -232,7 +232,7 @@ def test_firebase_identity_and_history(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('first,second', [
-    ('1_NVIDIA DGX H100', '9_OEM HGX H100'),
+    ('1_NVIDIA DGX H100', '7_OEM HGX H100'),
     ('3_NVIDIA DGX GB200', '5_NVIDIA DGX GB200 NVL72'),
 ])
 def test_operator_same_cooling_systems(backend, first, second):
@@ -266,7 +266,7 @@ def test_tenant_one_model_multiple_units(backend, provider):
     c, _ = backend
     headers = provider(c, 'tenant')
     a = dict(gpuSystemType=TENANT['gpuSystemType'], gpuCount='12')
-    b = dict(gpuSystemType='9_OEM HGX H100', gpuCount='2')
+    b = dict(gpuSystemType='7_OEM HGX H100', gpuCount='2')
     result = c.post(QUOTE, headers=headers, json=dict(TENANT, gpuSystems=[a]))
     assert result.status_code == 200
     assert result.json() == c.post(QUOTE, headers=headers, json=TENANT).json()
@@ -282,3 +282,48 @@ def test_tenant_one_model_multiple_units(backend, provider):
     assert c.get(url, headers=headers).json()['snapshot']['entry'] == entry
     specs['gpuSystems'].append(dict(b, id='b'))
     assert c.put(url+'/revisions/2', headers=headers, json={'entry': entry}).status_code == 422
+
+
+def test_final_gpu_catalog_through_quote_api(backend):
+    params = pytest.importorskip('be1_agent.aidc_model.params')
+    c, _ = backend
+    headers = guest(c, 'tenant')
+    for gpu in params.GPU_SYSTEMS:
+        response = c.post(QUOTE, headers=headers, json={**TENANT, 'gpuSystemType': gpu.name})
+        assert response.status_code == 200, response.text
+        assert response.json()['usageQuote']['baseCost'] > 0
+    for removed in ('7_NVIDIA DGX Vera Rubin', '9_OEM HGX H100'):
+        assert c.post(QUOTE, headers=headers, json={**TENANT, 'gpuSystemType': removed}).status_code == 422
+
+
+def test_three_year_tenant_uses_only_36_months_of_five_year_depreciation(backend):
+    model = pytest.importorskip('be1_agent.aidc_model')
+    from datetime import date
+    c, _ = backend
+    headers = guest(c, 'tenant')
+    response = c.post(QUOTE, headers=headers, json={**TENANT, 'usageDuration': '36개월', 'marginRate': '0'})
+    assert response.status_code == 200, response.text
+    result = model.compute(model.ModelInputs(date(2026,10,1), 36, 1, 12, 2, 10))
+    start = result.month_index(date(2026,10,1))
+    asset = sum(result.intermediate[k] for k in ('gpu_capex_krw','storage_capex_krw','ainw_capex_krw'))
+    other_costs = sum(sum(values[start:start+36]) for key, values in result.monthly.items() if key != 6)
+    quote = response.json()['usageQuote']
+    assert quote['usageMonths'] == 36
+    assert quote['baseCost'] == round(other_costs + asset * .6)
+
+
+def test_operator_depreciation_choice_and_tenant_isolation(backend):
+    import json
+    c, _ = backend
+    headers = guest(c, 'operator')
+    for years in (3,4,5,2):
+        r = c.post('/v1/intake/preview', headers=headers,
+                   data={'specs':json.dumps({**SPECS, 'usageDuration':'36개월','gpuDepreciationYears':years})},
+                   files={'files':('test.csv','기간,전력료\n2026-10,10000\n'.encode())})
+        if years == 2:
+            assert r.status_code == 422
+        else:
+            assert r.status_code == 201, r.text
+            d = r.json()['gpu_depreciation']
+            assert d['years'] == years and d['remaining_months'] == (years-3)*12
+    assert c.post(QUOTE,headers=guest(c,'tenant'),json={**TENANT,'gpuDepreciationYears':3}).status_code == 422

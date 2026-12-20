@@ -84,7 +84,6 @@ try {
                 gpu_capex_krw = $inv.Range("X5").Value2
                 storage_capex_krw = $inv.Range("X6").Value2
                 ainw_capex_krw = $inv.Range("X7").Value2
-                land_krw = $inv.Range("X22").Value2
                 dc_build_krw = $inv.Range("X23").Value2
                 fitout_krw = $inv.Range("X24").Value2
                 dlc_krw = $inv.Range("X25").Value2

@@ -1,7 +1,7 @@
 """사용자 데이터센터 조건(FE aidcSpecs) → Excel 모델 입력.
 
 - 값이 없거나 해석할 수 없으면 기본값으로 채우지 않고 '미입력/해석 불가'로 남긴다.
-- 환율·가동률은 사용자가 주지 않으면 Excel 모델 가정값(1,330원/USD, 100%)을 쓰되,
+- 환율·가동률은 사용자가 주지 않으면 FE 모델 가정값(1,300원/USD, 100%)을 쓰되,
   결과에 '모델 가정값'임을 명시한다(시장 환율이 아님).
 """
 from __future__ import annotations
@@ -37,10 +37,14 @@ class ParsedSpecs:
 
     def model_inputs(self, include_dia: bool = True) -> ModelInputs:
         v = self.values
+        if "gpu_depreciation_years" in self.problems:
+            from be1_agent.aidc_model.engine import ModelInputError
+            raise ModelInputError("GPU 감가상각 기간은 3~5년 중 하나여야 합니다.")
         return ModelInputs(
             commencement_date=v["commencement_date"], usage_months=v["usage_months"],
             gpu_system_index=v["gpu_system_index"], gpu_count=v["gpu_count"], storage_tier=v["storage_tier"],
             additional_systems=v.get("additional_systems", ()),
+            gpu_depreciation_years=v.get("gpu_depreciation_years", P.GPU_DEP_YEARS),
             dia_gbps=v.get("dia_gbps") if include_dia else None,
             fx_krw_per_usd=v.get("fx_krw_per_usd", P.MODEL_ASSUMPTION_FX),
             utilization=v.get("utilization", P.MODEL_ASSUMPTION_UTILIZATION),
@@ -59,6 +63,7 @@ class ParsedSpecs:
             out["gpu_count"]["value"] = " / ".join(str(n) for _, n in fleet)
         out["fx_krw_per_usd"] = {"label": "원/달러 환율", "value": self.values.get("fx_krw_per_usd", P.MODEL_ASSUMPTION_FX),
                                  "status": "ok" if self.fx_from_user else "model_assumption", "message": None}
+        out["gpu_depreciation_years"] = {"label": "GPU 관련 감가상각 기간", "value": self.values.get("gpu_depreciation_years", P.GPU_DEP_YEARS), "status": "invalid" if "gpu_depreciation_years" in self.problems else "ok", "message": self.problems.get("gpu_depreciation_years")}
         return out
 
 
@@ -104,8 +109,11 @@ def parse_specs(raw: dict | None) -> ParsedSpecs:
 
     v = _pick(raw, "gpuSystemIndex", "gpu_system_index", "gpuSystemType", "gpu_system")
     if v is not None:
-        m = re.match(r"^\s*(\d{1,2})(?:_|$)", str(v))
-        idx = int(m.group(1)) if m else None
+        text = str(v).strip()
+        names = {g.name: g.index for g in P.GPU_SYSTEMS}
+        idx = names.get(text)
+        if idx is None and re.fullmatch(r"\d{1,2}", text):
+            idx = int(text)
         if idx is None or not (1 <= idx <= len(P.GPU_SYSTEMS)):
             ps.problems["gpu_system_index"] = "기준 모델 목록에 없음"
         else:
@@ -182,4 +190,11 @@ def parse_specs(raw: dict | None) -> ParsedSpecs:
             ps.problems["utilization"] = "해석 불가"
     else:
         ps.assumptions.append("데이터센터 가동률은 기준 모델 가정값 100%(●Input_Output!C7)를 사용했습니다.")
+    v = _pick(raw, "gpuDepreciationYears", "gpu_depreciation_years")
+    if v is not None:
+        if str(v) not in ("3", "4", "5"):
+            ps.problems["gpu_depreciation_years"] = "3~5년 중 하나여야 합니다."
+        else:
+            ps.values["gpu_depreciation_years"] = int(v)
+    ps.assumptions.append(f"GPU·스토리지·AI NW 감가상각 {ps.values.get('gpu_depreciation_years', P.GPU_DEP_YEARS)}년 정액법(잔존가치 0원). 보험료·세금과공과는 연 인상률 0%.")
     return ps

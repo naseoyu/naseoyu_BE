@@ -67,6 +67,7 @@ class ConfirmedDataset(BaseModel):
     periods: list[str]
     files: list[dict] = Field(default_factory=list)
     specs: dict = Field(default_factory=dict)
+    gpu_depreciation: dict | None = None
     assumptions: list[str] = Field(default_factory=list)
     items: list[ConfirmedItem] = Field(min_length=25, max_length=25)
     estimates_applied: list[dict] = Field(default_factory=list)
@@ -302,6 +303,16 @@ def build_report(ds: ConfirmedDataset, q: dict, cs: dict, ts_meta: dict, ts: dic
              + (" — 추정값 비중이 높아 결과 해석에 주의가 필요합니다." if q["estimate_share_pct"] >= 30 else ""),
              "- 추가로 필요한 데이터: " + (", ".join(need) if need else "없음")]
     blocks.append({"id": "s6-summary", "text": "\n".join(lines), "evidence_refs": ["metadata.quality", "metadata.cost_structure"]})
+    if ds.gpu_depreciation:
+        d = ds.gpu_depreciation
+        blocks.append({"id": "gpu-depreciation", "text": "\n".join([
+            "## GPU 관련 투자비 및 잔여 감가상각 (모델 추정)",
+            f"- GPU·스토리지·AI NW 투자비: {won(d['capex_krw'])}",
+            f"- 감가상각 {d['years']}년 / 분석 {d['analysis_months']}개월 / 월 {won(d['monthly_krw'])}",
+            f"- 분석 기간 상각액: {won(d['accumulated_krw'])}",
+            f"- 잔여 {d['remaining_months']}개월, 미상각 장부가액: {won(d['remaining_book_value_krw'])}",
+            "- 부채 또는 추가 청구액이 아니며 비용 합계에 다시 더하지 않습니다. 실제 업로드 자산 장부와는 다를 수 있습니다.",
+        ]), "evidence_refs": []})
     return blocks
 
 

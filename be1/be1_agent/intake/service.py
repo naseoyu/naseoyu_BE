@@ -12,7 +12,7 @@ import json
 import os
 from dataclasses import dataclass
 
-from be1_agent.aidc_model import params as P
+from be1_agent.aidc_model import params as P, compute, ModelInputError
 
 from .assess import ACTUAL_STATUSES, MISSING_STATUSES, GridError, build_grid
 from .catalog import BY_NUMBER, ITEMS
@@ -70,6 +70,14 @@ def preview(files: list[UploadedFile], specs_raw: dict | None, store: IntakeStor
         raise IntakeError(errors[0][0], "읽을 수 없는 파일이 있어 미리보기를 만들지 않았습니다. 파일을 확인한 뒤 다시 업로드하세요.",
                           status, [e[2] for e in errors])
     specs = parse_specs(specs_raw)
+    if "gpu_depreciation_years" in specs.problems:
+        raise IntakeError("INVALID_DEPRECIATION", specs.problems["gpu_depreciation_years"])
+    depreciation = None
+    try:
+        if all(k in specs.values for k in ("commencement_date", "usage_months", "gpu_system_index", "gpu_count", "storage_tier")):
+            depreciation = compute(specs.model_inputs(include_dia=False)).intermediate["gpu_depreciation"]
+    except ModelInputError:
+        pass
     try:
         grid = build_grid(extractions, specs.values.get("fx_krw_per_usd") if specs.fx_from_user else None)
     except GridError as exc:
@@ -111,6 +119,7 @@ def preview(files: list[UploadedFile], specs_raw: dict | None, store: IntakeStor
         "periods": [p.key for p in grid.periods],
         "datacenter_name": specs.datacenter_name,
         "specs": specs.public(),
+        "gpu_depreciation": depreciation,
         "assumptions": specs.assumptions,
         "items": items_view,
         "missing_summary": {STATUS_LABELS.get(k, k): v for k, v in sorted(counts.items())},
@@ -198,6 +207,7 @@ def build_confirmed_dataset(session: dict, selections: dict[str, bool]) -> dict:
         "periods": session["periods"],
         "files": [{k: f[k] for k in ("name", "kind", "size_bytes", "sha256")} for f in session["files"]],
         "specs": session["specs"],
+        "gpu_depreciation": session.get("gpu_depreciation"),
         "assumptions": session["assumptions"],
         "items": items,
         "estimates_applied": applied,

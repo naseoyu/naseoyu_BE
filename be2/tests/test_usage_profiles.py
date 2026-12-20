@@ -134,7 +134,10 @@ def test_operator_preview_and_rejected_role(backend):
         return c.post('/v1/intake/preview', headers=headers, data={'specs':json.dumps(specs)},
                       files={'files':('test.csv','기간,전력료\n2026-10,10000\n'.encode())})
     system = {key: SPECS[key] for key in ('gpuSystemType', 'gpuCount')}
-    # BE1은 대표 필드만 계산하므로 배열만 보낸 경우 누락으로 처리하지 않는다.
+    # 목록이 있으면 첫 행은 기존 대표 필드와 일치해야 한다.
+    incompatible = dict(SPECS, gpuSystems=[system, dict(system, gpuSystemType='3_NVIDIA DGX GB200')])
+    assert preview({}, incompatible).status_code == 422
+    assert c.post(QUOTE, headers=guest(c, 'tenant'), json=dict(incompatible, marginRate='20')).status_code == 422
     assert preview({}, {'gpuSystems': [system]}).status_code == 422
     assert preview({}, {**SPECS, 'gpuSystems': [system]}).status_code == 201
     assert preview({}, {}).status_code == 201
@@ -144,6 +147,7 @@ def test_operator_preview_and_rejected_role(backend):
     assert preview(guest(c,'tenant'),SPECS).status_code==403
     for provider in (member,guest):
         operator=provider(c,'operator')
+        assert preview(operator, incompatible).status_code == 422
         assert preview(operator,TENANT).status_code==422
         assert preview(operator,{**SPECS,'gpuSystems':[{},{}]}).status_code==422
         response = preview(operator,SPECS)
@@ -225,3 +229,43 @@ def test_firebase_identity_and_history(tmp_path, monkeypatch):
         assert c.get(url, headers=headers('user2')).json() == []
         monkeypatch.setattr(identity.requests, 'get', lambda *a, **kw: SimpleNamespace(status_code=503))
         assert c.post(QUOTE, headers=member_headers, json=TENANT).status_code == 503
+
+
+@pytest.mark.parametrize('first,second', [
+    ('1_NVIDIA DGX H100', '9_OEM HGX H100'),
+    ('3_NVIDIA DGX GB200', '5_NVIDIA DGX GB200 NVL72'),
+])
+def test_same_cooling_systems(backend, first, second):
+    pytest.importorskip('be1_agent')
+    from be1_agent.aidc_model import compute
+    from be2_backend.usage import TenantConditions
+    c, _ = backend
+    headers = member(c, 'tenant')
+    tenant = dict(TENANT, gpuSystemType=first)
+    a = dict(gpuSystemType=tenant['gpuSystemType'], gpuCount='12')
+    b = dict(gpuSystemType=second, gpuCount='2')
+    multi = dict(tenant, gpuSystems=[a, b])
+
+    def quote(body):
+        response = c.post(QUOTE, headers=headers, json=body)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    result = quote(multi)
+    total = result['usageQuote']['totalFee']
+    assert total > quote(tenant)['usageQuote']['totalFee']
+    assert total == quote(dict(tenant, **b, gpuSystems=[b, a]))['usageQuote']['totalFee']
+    assert total < quote(dict(tenant, gpuSystems=[a, dict(b, gpuCount='3')]))['usageQuote']['totalFee']
+    single = compute(TenantConditions.model_validate(tenant).model_inputs())
+    fleet = compute(TenantConditions.model_validate(multi).model_inputs())
+    assert fleet.monthly[2] == single.monthly[2]
+    for rows in ([a, a], [b, a], [a, dict(b, gpuCount='0')], [a, dict(b, gpuSystemType='unknown')]):
+        assert c.post(QUOTE, headers=headers, json=dict(tenant, gpuSystems=rows)).status_code == 422
+
+    specs = dict(tenant, gpuSystems=[dict(row, id=str(i)) for i, row in enumerate([a, b])])
+    entry = dict(id=str(uuid4()), runKey=3, sequenceNumber=1, title='혼합', memo='',
+                 analysisRequest='', timeframe='all', focusArea='all', aidcSpecs=specs, documents=[],
+                 result=result, createdAt='2026-12-19T00:01:02Z')
+    url = '/v1/dashboard-history/' + entry['id']
+    assert c.put(url+'/revisions/1', headers=headers, json={'entry': entry}).status_code == 201
+    assert c.get(url, headers=headers).json()['snapshot']['entry'] == entry

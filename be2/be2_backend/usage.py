@@ -31,16 +31,28 @@ class SystemChoice(Model):
     gpuCount: str | StrictInt
 
 
+def validate_systems(rows):
+    from be1_agent.aidc_model import params
+    available = {g.name: g.cooling for g in params.GPU_SYSTEMS}
+    cooling = set()
+    for row in rows:
+        if row.gpuSystemType not in available or not re.fullmatch(r'[1-9][0-9]{0,8}', str(row.gpuCount)):
+            raise ValueError('각 모델을 한 번씩 선택하고 양의 정수 수량을 입력하세요.')
+        cooling.add(available.pop(row.gpuSystemType))
+    if len(cooling) > 1:
+        raise ValueError('냉각 방식이 같은 GPU System만 함께 계산할 수 있습니다.')
+
+
 class Conditions(SystemChoice):
     commencementDate: str = Field(pattern=r'^[0-9]{4}-[0-9]{2}-01$')
     usageDuration: str = Field(max_length=30)
     storageCapacity: Literal['최소형 PoC/추론중심 스토리지 필요량',
                              '표준형 권장 스토리지 필요량', '대규모 학습량 스토리지 필요량']
     diaBandwidth: str = Field(max_length=40)
-    gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=1)
+    gpuSystems: list[SystemChoice] | None = Field(default=None, max_length=14)
 
     def model_inputs(self):
-        # Never silently interpret a negative quantity, mismatched unit or second system.
+        # 기존 단일 필드는 목록의 첫 행과 일치해야 한다.
         from be1_agent.aidc_model import params
         from be1_agent.intake.specs import parse_specs
 
@@ -49,6 +61,7 @@ class Conditions(SystemChoice):
         if not re.fullmatch(r'[1-9][0-9]{0,8}', str(self.gpuCount)):
             raise ValueError('GPU System 개수는 양의 정수여야 합니다.')
         if self.gpuSystems:
+            validate_systems(self.gpuSystems)
             first = self.gpuSystems[0]
             if first.gpuSystemType != self.gpuSystemType or str(first.gpuCount) != str(self.gpuCount):
                 raise ValueError('GPU System 종류와 개수가 목록과 일치하지 않습니다.')
@@ -94,7 +107,7 @@ def estimate_usage(body: TenantConditions) -> UsageQuote:
     average = int((Decimal(total) / inputs.usage_months).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
     return UsageQuote(accountType='tenant', currency='KRW', usageMonths=inputs.usage_months, marginRate=body.marginRate,
                       baseCost=base, markup=markup, totalFee=total, averageMonthlyFee=average,
-                      systemUnit=params.GPU_SYSTEMS[inputs.gpu_system_index - 1].unit,
+                      systemUnit=' / '.join(params.GPU_SYSTEMS[i - 1].unit for i, _ in inputs.systems),
                       fxKrwPerUsd=inputs.fx_krw_per_usd, utilization=inputs.utilization)
 
 
@@ -103,11 +116,14 @@ def usage_result(body: TenantConditions) -> FrontendResult:
         quote = estimate_usage(body)
     except ModuleNotFoundError as exc:
         raise HTTPException(503, 'BE1 계산 엔진을 사용할 수 없습니다.') from exc
-    summary = (f'{body.gpuSystemType} 시스템 {body.gpuCount}개 기준, {quote.usageMonths}개월 예상 이용요금은 '
+    systems = ' + '.join(f'{r.gpuSystemType} 시스템 {r.gpuCount}개' for r in body.gpuSystems or [body])
+    summary = (f'{systems} 기준, {quote.usageMonths}개월 예상 이용요금은 '
                f'{quote.totalFee:,}원입니다. 사용 기간의 원가에 {quote.marginRate}%를 더했습니다. '
                f'시스템 구성은 {quote.systemUnit}입니다. '
                f'모델 가정은 환율 {quote.fxKrwPerUsd:,.0f}원/USD, 가동률 {quote.utilization:.0%}입니다. '
                '실제 계약 요금과 다를 수 있습니다.')
+    if len(body.gpuSystems or []) > 1:
+        summary += ' 동일 센터·기간·회선 기준이며 혼합 냉각 시 액체냉각 공사 일정과 전력 비중을 적용한 추정치입니다.'
     metrics = [('예상 이용요금', quote.totalFee, '전체 사용 기간'),
                ('월평균 이용요금', quote.averageMonthlyFee, '기간 총액 ÷ 사용 개월 수'),
                ('기준 원가', quote.baseCost, '사용 월의 25개 원가 항목 합계'),
@@ -123,7 +139,7 @@ def validate_saved_quote(entry, account_type):
     if not entry.result or entry.result.usageQuote is None:
         return
     if account_type != 'tenant' or entry.documents:
-        raise HTTPException(422, '이용요금 이력은 이용자 계정과 단일 GPU System 조건으로 저장하세요.')
+        raise HTTPException(422, '이용요금 이력은 이용자 계정에서 서류 없이 저장하세요.')
     fields = entry.aidcSpecs.model_dump(include=set(TenantConditions.model_fields), exclude_none=True)
     # History adds row IDs and display labels. Compare only engine inputs, just like the FE request.
     if entry.aidcSpecs.gpuSystems:
@@ -139,7 +155,7 @@ def validate_saved_quote(entry, account_type):
 
 
 def validate_legacy_preview(raw):
-    # BE1은 단일 필드만 읽는다. 목록을 무시한 채 다른 비용을 산출하지 않도록 BE2에서 검사한다.
+    # 인증 없는 기존 요청도 다중 시스템을 넘기면 전체 모델과 수량을 검사한다.
     try:
         specs = json.loads(raw or '{}')
     except (ValueError, TypeError):
@@ -151,14 +167,19 @@ def validate_legacy_preview(raw):
     systems = specs.get('gpuSystems')
     if systems is None or systems == []:
         return
-    if not isinstance(systems, list) or len(systems) != 1 or not isinstance(systems[0], dict):
-        raise HTTPException(422, 'GPU System은 한 종류만 지원합니다.')
+    if not isinstance(systems, list) or len(systems) > 14 or not isinstance(systems[0], dict):
+        raise HTTPException(422, 'GPU System 목록을 확인하세요.')
+    if len(systems) > 1:
+        try:
+            validate_systems([SystemChoice.model_validate(r) for r in systems])
+        except ValueError as exc:
+            raise HTTPException(422, 'GPU System 종류와 수량을 확인하세요.') from exc
     row = systems[0]
     aliases = ('gpuSystemIndex', 'gpu_system_index', 'gpu_system', 'gpu_count', 'gpuSystemCount')
     if (any(key in specs for key in aliases)
             or not any(row.get(key) is not None for key in ('gpuSystemType', 'gpuCount'))
             or any(str(row.get(key)) != str(specs.get(key)) for key in ('gpuSystemType', 'gpuCount'))):
-        raise HTTPException(422, 'GPU System 목록을 단일 입력 필드와 일치시켜 주세요.')
+        raise HTTPException(422, 'GPU System 목록 첫 행을 대표 입력 필드와 일치시켜 주세요.')
 
 
 def usage_routes(database, firebase_member, firebase_enabled):
@@ -226,7 +247,7 @@ def usage_routes(database, firebase_member, firebase_enabled):
             body = OperatorConditions.model_validate_json(form.get('specs') or '{}')
             body.model_inputs()
         except ValidationError as exc:
-            raise HTTPException(422, '운영자 공통 조건 5가지를 확인하세요. GPU System은 한 종류만 지원합니다.') from exc
+            raise HTTPException(422, '운영자 공통 조건 5가지를 확인하세요. GPU System별 수량과 중복 여부를 확인하세요.') from exc
         except ModuleNotFoundError as exc:
             raise HTTPException(503, 'BE1 계산 엔진을 사용할 수 없습니다.') from exc
 

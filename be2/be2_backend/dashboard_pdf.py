@@ -107,7 +107,10 @@ def render_report(snapshot: DashboardSnapshot, revision: int) -> bytes:
                          ('전용회선', specs.diaBandwidth)]:
         if value:
             story.append(paragraph(f'{label}  {value}', 9))
-    if specs.gpuCount:
+    if specs.gpuSystems and len(specs.gpuSystems) > 1:
+        for row in specs.gpuSystems:
+            story.append(paragraph(f'{row.gpuSystemType} × {row.gpuCount}', 9))
+    elif specs.gpuCount:
         story.append(paragraph(f'GPU System 수량  {specs.gpuCount}', 9))
     if quote:
         story.append(paragraph(f'목표 마진율  {quote.marginRate}% (원가 기준)', 9))

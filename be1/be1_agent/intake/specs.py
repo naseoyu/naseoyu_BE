@@ -40,6 +40,7 @@ class ParsedSpecs:
         return ModelInputs(
             commencement_date=v["commencement_date"], usage_months=v["usage_months"],
             gpu_system_index=v["gpu_system_index"], gpu_count=v["gpu_count"], storage_tier=v["storage_tier"],
+            additional_systems=v.get("additional_systems", ()),
             dia_gbps=v.get("dia_gbps") if include_dia else None,
             fx_krw_per_usd=v.get("fx_krw_per_usd", P.MODEL_ASSUMPTION_FX),
             utilization=v.get("utilization", P.MODEL_ASSUMPTION_UTILIZATION),
@@ -52,6 +53,10 @@ class ParsedSpecs:
             out[k] = {"label": label, "value": val.isoformat() if isinstance(val, date) else val,
                       "status": "ok" if k in self.values else ("invalid" if k in self.problems else "missing"),
                       "message": self.problems.get(k)}
+        if self.values.get("additional_systems"):
+            fleet = ((self.values["gpu_system_index"], self.values["gpu_count"]), *self.values["additional_systems"])
+            out["gpu_system_index"]["value"] = " + ".join(P.GPU_SYSTEMS[i-1].name for i, _ in fleet)
+            out["gpu_count"]["value"] = " / ".join(str(n) for _, n in fleet)
         out["fx_krw_per_usd"] = {"label": "원/달러 환율", "value": self.values.get("fx_krw_per_usd", P.MODEL_ASSUMPTION_FX),
                                  "status": "ok" if self.fx_from_user else "model_assumption", "message": None}
         return out
@@ -115,6 +120,20 @@ def parse_specs(raw: dict | None) -> ParsedSpecs:
             ps.values["gpu_count"] = n
         except ValueError:
             ps.problems["gpu_count"] = "1 이상의 정수가 아님"
+
+    rows = raw.get("gpuSystems")
+    if rows and isinstance(rows, list) and len(rows) > 1:
+        names = {g.name: i for i, g in enumerate(P.GPU_SYSTEMS, 1)}
+        try:
+            systems = tuple((names[r["gpuSystemType"]], int(str(r["gpuCount"]))) for r in rows)
+            if (systems[0] != (ps.values.get("gpu_system_index"), ps.values.get("gpu_count"))
+                    or len(set(i for i, _ in systems)) != len(systems) or any(n < 1 for _, n in systems)):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            ps.values.pop("gpu_system_index", None)
+            ps.problems["gpu_system_index"] = "GPU System 목록 또는 수량 오류"
+        else:
+            ps.values["additional_systems"] = systems[1:]
 
     v = _pick(raw, "storageTier", "storage_tier", "storageCapacity")
     if v is not None:

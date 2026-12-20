@@ -98,7 +98,7 @@ def build_estimates(grid: Grid, specs: ParsedSpecs, *, offer_conditional: bool) 
         if result is None:
             entry.update(calculation_status="unavailable", reason=f"기준 모델 계산 조건을 벗어났습니다: {err}")
             continue
-        if item.number in LIQUID_COOLING_ITEMS and result.intermediate["cooling"] != P.DLC:
+        if item.number in LIQUID_COOLING_ITEMS and P.DLC != result.intermediate["cooling"]:
             entry.update(calculation_status="not_applicable",
                          reason=f"선택한 GPU System({result.intermediate['gpu_name']})은 Air Cooling 이므로 기준 모델에서 액체냉각 비용이 발생하지 않습니다.")
             continue
@@ -119,7 +119,7 @@ def build_estimates(grid: Grid, specs: ParsedSpecs, *, offer_conditional: bool) 
             entry.update(calculation_status="unavailable", reason="누락된 기간이 모두 기준 모델 계산 범위 밖입니다.")
             continue
         v = specs.values
-        gpu = P.GPU_SYSTEMS[v["gpu_system_index"] - 1]
+        fleet = specs.model_inputs().systems
         inputs_used = {
             SPEC_LABELS["commencement_date"]: v["commencement_date"].isoformat(),
             SPEC_LABELS["usage_months"]: f"{v['usage_months']}개월",
@@ -128,7 +128,8 @@ def build_estimates(grid: Grid, specs: ParsedSpecs, *, offer_conditional: bool) 
             inputs_used[SPEC_LABELS["dia_gbps"]] = f"{v['dia_gbps']:g} Gbps"
         else:
             inputs_used.update({
-                SPEC_LABELS["gpu_system_index"]: gpu.name, SPEC_LABELS["gpu_count"]: f"{v['gpu_count']:,}대",
+                SPEC_LABELS["gpu_system_index"]: " + ".join(P.GPU_SYSTEMS[i-1].name for i, _ in fleet),
+                SPEC_LABELS["gpu_count"]: " / ".join(f"{n:,}대" for _, n in fleet),
                 SPEC_LABELS["storage_tier"]: P.STORAGE_TIERS[v["storage_tier"] - 1][0],
             })
         entry.update(

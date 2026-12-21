@@ -65,7 +65,7 @@ def virtual_preview(body: VirtualOperatorConditions, store):
                                                for p, v in zip(periods, vals)],
                               estimated_total=sum(vals), calculation_status="estimated", reason=None,
                               source=dict(file="가상 센터 기준 Excel 모델", sheet="●DC_Cost / ●PL",
-                                          block=ITEM_SOURCES[n][0], reference=ITEM_SOURCES[n][1], verification=note),
+                                          block=ITEM_SOURCES[n][0], reference=(f"●Depreciation!593행 (선택 내용연수 {inputs.gpu_depreciation_years * 12}개월 정액상각)" if n == 6 else ITEM_SOURCES[n][1]), verification=note),
                               basis=dict(summary=(f"GPU·스토리지·AI NW 구매가 기준, {inputs.gpu_depreciation_years}년 정액상각" if n == 6 else public["costAssumptions"][n-1]["summary"]),
                                          inputs_used={"가상 센터": center.name, "IT 전력": str(model.intermediate["it_kw_total"])+" kW",
                                                       "배분율": f"{model.intermediate['share_a']:.2%}"}),

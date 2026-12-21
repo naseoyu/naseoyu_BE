@@ -22,7 +22,13 @@ def virtual_preview(body: VirtualOperatorConditions, store):
     model = compute(inputs)
     center = CENTERS[body.dataCenterId]
     specs = parse_specs(body.model_dump(exclude_none=True))
-    periods = [p["key"] for p in model.periods if p["months"] > 0]
+    # Use the same model month indices as the PL totals, including pre-operation.
+    spans = [range(p["start_index"], p["start_index"] + p["months"])
+             for p in model.periods if p["months"] > 0]
+    indices = [i for span in spans for i in span]
+    if any(i < 0 or i >= len(model.month_starts) for i in indices):
+        raise ValueError("분석 가능 기간을 초과했습니다.")
+    periods = [model.month_starts[i].strftime("%Y-%m") for i in indices]
     if not periods:
         raise ValueError("분석 기간을 확인하세요.")
     public = center.public()
@@ -35,7 +41,17 @@ def virtual_preview(body: VirtualOperatorConditions, store):
     items, estimates = [], []
     for item in ITEMS:
         n = item.number
-        vals = [int(excel_round(model.matrix[n][p], 0)) for p in periods]
+        # Cumulative rounding in each PL span preserves the original rounded
+        # annual totals without spreading periodic costs across months.
+        vals = []
+        for span in spans:
+            cumulative = 0.0
+            previous = 0
+            for i in span:
+                cumulative += model.monthly[n][i]
+                rounded = int(excel_round(cumulative, 0))
+                vals.append(rounded - previous)
+                previous = rounded
         if any(v < 0 for v in vals):
             raise ValueError("비용 모델 결과를 확인하세요.")
         items.append(dict(item_number=n, field=item.field, label=item.label, standard_name=item.name,
@@ -44,7 +60,7 @@ def virtual_preview(body: VirtualOperatorConditions, store):
                                       value=None, raw=None, source=None, note=None) for p in periods]))
         estimates.append(dict(estimate_id=item.field, item_number=n, field=item.field, label=item.label,
                               standard_name=item.name, category=item.category, original_value=None, currency="KRW",
-                              period_granularity="model_period", missing_period_label=" ~ ".join((periods[0], periods[-1])),
+                              period_granularity="monthly", missing_period_label=" ~ ".join((periods[0], periods[-1])),
                               missing_periods=[dict(period=p, missing_status="blank_value", estimated_value=v, note=None)
                                                for p, v in zip(periods, vals)],
                               estimated_total=sum(vals), calculation_status="estimated", reason=None,
@@ -57,7 +73,7 @@ def virtual_preview(body: VirtualOperatorConditions, store):
     if sum(e["estimated_total"] for e in estimates) >= 2**53:
         raise ValueError("예측 금액이 표시 가능한 범위를 초과합니다.")
     return store.create(dict(simulation=True, files=[], datacenter_name=center.name+" (가상 시뮬레이션)",
-                             period_granularity="model_period", periods=periods, specs=specs.public(),
+                             period_granularity="monthly", periods=periods, specs=specs.public(),
                              gpu_depreciation=model.intermediate["gpu_depreciation"], assumptions=assumptions,
                              items=items, missing_summary={"모델 추정 대상": len(periods)*25}, estimates=estimates,
                              estimate_summary=dict(estimated=25, unavailable=0, not_applicable=0, policy_excluded=0, model_error=None),

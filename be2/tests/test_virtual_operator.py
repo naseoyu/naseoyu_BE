@@ -29,8 +29,17 @@ def test_virtual_preview_matches_shared_model(tmp_path, center, names):
     assert preview["simulation"] is True and preview["files"] == []
     assert preview["analysis_readiness"]["actual_value_count"] == 0
     assert len(preview["estimates"]) == 25
+    spans = [p for p in expected.periods if p["months"] > 0]
+    indices = [i for p in spans for i in range(p["start_index"], p["start_index"] + p["months"])]
+    assert preview["period_granularity"] == "monthly"
+    assert preview["periods"] == [expected.month_starts[i].strftime("%Y-%m") for i in indices]
+    assert len(preview["periods"]) >= 36
     for est in preview["estimates"]:
-        assert est["estimated_total"] == sum(int(excel_round(expected.matrix[est["item_number"]][p], 0)) for p in preview["periods"])
+        n = est["item_number"]
+        assert est["estimated_total"] == sum(int(excel_round(expected.matrix[n][p["key"]], 0)) for p in spans)
+        for cell, i in zip(est["missing_periods"], indices):
+            assert abs(cell["estimated_value"] - expected.monthly[n][i]) < 1.01
+    assert len({c["estimated_value"] for c in preview["estimates"][0]["missing_periods"]}) > 1
     _, dataset = confirm(preview["intake_id"], {e["estimate_id"]: True for e in preview["estimates"]}, store)
     q = quality(ConfirmedDataset.model_validate(dataset))
     assert q["actual_amount"] == 0 and q["estimate_share_pct"] == 100

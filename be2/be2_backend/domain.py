@@ -101,7 +101,13 @@ class AgentResult(Model):
     forecast25Data: Forecast25Data | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class UsageCostLine(Model):
+    label: str
+    amount: int
+
+
 class UsageQuote(Model):
+    costItems: list[UsageCostLine] | None = Field(default=None, min_length=25, max_length=25, exclude_if=lambda v: v is None)
     accountType: Literal['tenant']
     currency: Literal['KRW']
     usageMonths: int = Field(ge=1, le=60)

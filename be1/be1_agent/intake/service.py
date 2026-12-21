@@ -12,7 +12,7 @@ import json
 import os
 from dataclasses import dataclass
 
-from be1_agent.aidc_model import params as P, compute, ModelInputError
+from be1_agent.aidc_model import compute, ModelInputError
 
 from .assess import ACTUAL_STATUSES, MISSING_STATUSES, GridError, build_grid
 from .catalog import BY_NUMBER, ITEMS
@@ -174,7 +174,7 @@ def build_confirmed_dataset(session: dict, selections: dict[str, bool]) -> dict:
             elif c["status"] in MISSING_STATUSES:
                 ev = est_values.get(c["period"])
                 if approved and ev is not None:
-                    out.update(value=float(ev), origin="approved_estimate", source=f"{P.SOURCE_FILE} · {est['source']['reference']}")
+                    out.update(value=float(ev), origin="approved_estimate", source=f"{est['source']['file']} · {est['source']['reference']}")
                 elif est and selectable(est) and ev is not None:
                     out.update(origin="excluded_estimate")
                 else:

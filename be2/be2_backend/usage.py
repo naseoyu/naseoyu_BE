@@ -107,7 +107,16 @@ def estimate_usage(body: TenantConditions) -> UsageQuote:
         raise ValueError('요청한 기간이 계산 가능한 모델 범위를 벗어났습니다.')
     # The model returns a monthly series per PL item, including depreciation.
     # Adding equipment investment here would count the same cost twice.
-    cost = sum(Decimal(str(v)) for n in range(1, 26) for v in result.monthly[n][start:stop])
+    from be1_agent.intake.catalog import ITEMS
+    # 원 단위 반올림 잔차는 누계 차분으로 처리해 25개 행의 합과 견적 원가를 일치시킨다.
+    cost = Decimal(0)
+    lines = []
+    previous = 0
+    for item in ITEMS:
+        cost += sum(Decimal(str(v)) for v in result.monthly[item.number][start:stop])
+        rounded = int(cost.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        lines.append(dict(label=item.label, amount=rounded-previous))
+        previous = rounded
     base = int(cost.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
     markup = int((base * Decimal(body.marginRate) / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
     total = base + markup
@@ -123,7 +132,7 @@ def estimate_usage(body: TenantConditions) -> UsageQuote:
                              centerUtilityMw=center.utility_mw,
                              requestedItKw=result.intermediate['it_kw_total'],
                              allocatedShare=result.intermediate['share_a'])
-    return UsageQuote(accountType='tenant', currency='KRW', usageMonths=inputs.usage_months, marginRate=body.marginRate,
+    return UsageQuote(costItems=lines, accountType='tenant', currency='KRW', usageMonths=inputs.usage_months, marginRate=body.marginRate,
                       baseCost=base, markup=markup, totalFee=total, averageMonthlyFee=average,
                       systemUnit=' / '.join(params.GPU_SYSTEMS[i - 1].unit for i, _ in inputs.systems),
                       fxKrwPerUsd=inputs.fx_krw_per_usd, utilization=inputs.utilization, **center_fields)
@@ -170,7 +179,10 @@ def validate_saved_quote(entry, account_type):
         body = TenantConditions.model_validate(fields)
     except ValidationError as exc:
         raise HTTPException(422, '이용요금 입력 조건을 확인하세요.') from exc
-    if usage_result(body) != entry.result:
+    expected = usage_result(body)
+    if entry.result.usageQuote.costItems is None:
+        expected.usageQuote.costItems = None  # 이전 버전 이력의 선택 필드 생략 허용
+    if expected != entry.result:
         raise HTTPException(422, '저장할 이용요금이 입력 조건과 일치하지 않습니다.')
 
 

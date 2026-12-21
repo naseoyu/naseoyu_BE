@@ -159,6 +159,27 @@ def _size_table() -> list[tuple[float, float, float]]:
     return [(b[k], c[k], e[k]) for k in range(P.SIZE_ROWS)]
 
 
+def electricity_bill(month: date, total_kw: float, contract: float, tariff: str = 'KEPCO_OPT_3') -> float:
+    """배분 전 센터 전력료. 기존 모델과 표준 양식의 동일한 반올림 순서를 유지한다."""
+    y, mon = month.year, month.month
+    basic_rate, light, mid, peak = P.ELECTRICITY_PLANS[tariff]
+    kwh = total_kw * 24 * P.ELEC_DAYS_NO_LEAP[mon - 1]
+    billing_kw = max(contract * P.ELEC_MIN_DEMAND_RATIO, total_kw)
+    basic = billing_kw * basic_rate
+    basic_total = basic + billing_kw * P.ELEC_RESERVE_RATIO * basic_rate
+    esc = (1 + P.ELEC_ANNUAL_ESCALATION) ** (y - P.ELEC_BASE_YEAR) - 1
+    u_l, u_m, u_p = kwh * P.ELEC_LOAD_LIGHT[mon - 1], kwh * P.ELEC_LOAD_MID[mon - 1], kwh * P.ELEC_LOAD_PEAK[mon - 1]
+    energy = (u_l * excel_round(light[mon - 1] * (1 + esc), 1)
+              + u_m * excel_round(mid[mon - 1] * (1 + esc), 1)
+              + u_p * excel_round(peak[mon - 1] * (1 + esc), 1))
+    usage = u_l + u_m + u_p
+    other = (excel_rounddown(basic * P.ELEC_LAGGING_PF) + excel_rounddown(usage * P.ELEC_CLIMATE)
+             + excel_rounddown(usage * P.ELEC_FUEL_ADJ) + (P.ELEC_AUTOPAY if usage > 0 else 0))
+    bill = excel_round(basic_total + energy + other, 0)
+    total = bill + excel_round(bill * P.ELEC_VAT, 0) + excel_rounddown(bill * P.ELEC_FUND, -1)
+    return total
+
+
 def compute(inputs: ModelInputs) -> ModelResult:
     inputs.validate()
     # 동일 센터를 공유하므로 용량과 투자비를 먼저 합산하고 공통 비용은 한 번만 계산한다.
@@ -288,21 +309,7 @@ def compute(inputs: ModelInputs) -> ModelResult:
         # 1. 전력료 (●Electricity_Cost)
         if f_elec:
             total_kw = load * pue
-            kwh = total_kw * 24 * P.ELEC_DAYS_NO_LEAP[mon - 1]
-            contract = g31 * 1000
-            billing_kw = max(contract * P.ELEC_MIN_DEMAND_RATIO, total_kw)
-            basic = billing_kw * P.ELEC_BASIC_RATE
-            basic_total = basic + billing_kw * P.ELEC_RESERVE_RATIO * P.ELEC_BASIC_RATE
-            esc = (1 + P.ELEC_ANNUAL_ESCALATION) ** (y - P.ELEC_BASE_YEAR) - 1
-            u_l, u_m, u_p = kwh * P.ELEC_LOAD_LIGHT[mon - 1], kwh * P.ELEC_LOAD_MID[mon - 1], kwh * P.ELEC_LOAD_PEAK[mon - 1]
-            energy = (u_l * excel_round(P.ELEC_RATE_LIGHT[mon - 1] * (1 + esc), 1)
-                      + u_m * excel_round(P.ELEC_RATE_MID[mon - 1] * (1 + esc), 1)
-                      + u_p * excel_round(P.ELEC_RATE_PEAK[mon - 1] * (1 + esc), 1))
-            usage = u_l + u_m + u_p
-            other = (excel_rounddown(basic * P.ELEC_LAGGING_PF) + excel_rounddown(usage * P.ELEC_CLIMATE)
-                     + excel_rounddown(usage * P.ELEC_FUEL_ADJ) + (P.ELEC_AUTOPAY if usage > 0 else 0))
-            bill = excel_round(basic_total + energy + other, 0)
-            total = bill + excel_round(bill * P.ELEC_VAT, 0) + excel_rounddown(bill * P.ELEC_FUND, -1)
+            total = electricity_bill(s, total_kw, g31 * 1000)
             out[1][i] = total * share
         # 2. 인터넷전용회선 (공유 비중 미적용)
         if inputs.dia_gbps is not None and dia_start <= s:

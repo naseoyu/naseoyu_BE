@@ -157,7 +157,25 @@ def cost_structure(ds: ConfirmedDataset) -> dict:
         trends.append({"from": ds.periods[i - 1], "to": ds.periods[i], "comparable_items": len(both),
                        "previous": prev, "current": cur,
                        "change_pct": ((cur - prev) / prev * 100) if prev else None})
-    return {"per_period": per_period, "per_item": per_item, "grand_total": grand, "trends": trends}
+    result = {"per_period": per_period, "per_item": per_item, "grand_total": grand, "trends": trends}
+    if any(file.get("kind") == "xlsx" for file in ds.files):
+        # 전체 센터 월 금액을 GPU 배분액으로 잘못 표시하거나 비중을 두 번 곱하지 않는다.
+        scopes = {"센터 운영·시설": 0, "선택 GPU·회선": 0, "모델 배분 추정": 0}
+        center_estimates = {e["item_number"] for e in ds.estimates_applied
+                            if e.get("source", {}).get("scope") == "center"}
+        for item in ds.items:
+            for cell in item.cells:
+                if cell.value is None:
+                    continue
+                if item.item_number in (2, 6, 18):
+                    key = "선택 GPU·회선"
+                elif cell.origin == "actual" or item.item_number in center_estimates:
+                    key = "센터 운영·시설"
+                else:
+                    key = "모델 배분 추정"
+                scopes[key] += cell.value
+        result["scope_totals"] = scopes
+    return result
 
 
 def _ts_candidates(ds: ConfirmedDataset, settings: Settings) -> tuple[dict | None, dict]:
@@ -247,6 +265,8 @@ def build_report(ds: ConfirmedDataset, q: dict, cs: dict, ts_meta: dict, ts: dic
     lines = ["## 3. 비용 분석 결과",
              f"- 총비용(포함된 값 기준): {won(cs['grand_total'])} = 실제 {won(q['actual_amount'])} + 승인 추정 {won(q['estimate_amount'])}",
              "- 기간별 합계:"]
+    if "scope_totals" in cs:
+        lines.append("- 비용 범위별 합계 " + " / ".join(f"{key} {won(value)}" for key, value in cs["scope_totals"].items()))
     for x in cs["per_period"]:
         lines.append(f"  - {pname(x['period'])}: {won(x['total'])} (실제 {won(x['actual'])}, 추정 {won(x['approved_estimate'])}, 항목 {x['included_items']}개)")
     lines.append("- 주요 지출 항목(비중):")

@@ -202,6 +202,7 @@ def build_confirmed_dataset(session: dict, selections: dict[str, bool]) -> dict:
         "input_schema": CONFIRMED_SCHEMA,
         "intake_id": session["intake_id"],
         "datacenter_name": session.get("datacenter_name"),
+        **({"simulation": True} if session.get("simulation") else {}),
         "currency": "KRW",
         "period_granularity": session["period_granularity"],
         "periods": session["periods"],
@@ -232,6 +233,8 @@ def confirm(intake_id: str, selections: dict[str, bool], store: IntakeStore) -> 
                           session["analysis_readiness"]["blocking_reasons"])
     validate_selections(session, selections)
     dataset = build_confirmed_dataset(session, selections)
+    if session.get("simulation") and not any(c["origin"] == "approved_estimate" and c["value"] > 0 for row in dataset["items"] for c in row["cells"]):
+        raise IntakeError("NO_SIMULATION_COST", "분석할 가상 비용 추정값을 하나 이상 적용하세요.")
     return session, dataset
 
 

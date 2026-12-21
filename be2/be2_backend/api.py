@@ -136,9 +136,11 @@ def create_app(settings=None, database=None):
             return repo.submit(database, scenario_id, version, key, settings.agent_revision)
         from be1_agent.intake.store import IntakeStore
         from .standard import standard_router
+        from .virtual_operator import virtual_operator_router
         # 일반 파일과 표준 양식은 같은 세션 저장소와 확정 API를 사용한다.
         intake_store = IntakeStore()
         app.include_router(standard_router(intake_store), dependencies=[Depends(validate_operator)])
+        app.include_router(virtual_operator_router(intake_store), dependencies=[Depends(validate_operator)])
         app.include_router(build_intake_router(submit_confirmed, store=intake_store),
                            dependencies=[Depends(validate_operator)])
         # [BE1 연동] FE 프롬프트 사이드바 채팅 (OpenAI, 키는 be1/.env 에만 보관)

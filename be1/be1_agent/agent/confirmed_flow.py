@@ -61,6 +61,7 @@ class ConfirmedDataset(BaseModel):
     model_config = ConfigDict(extra="ignore")
     input_schema: Literal["be1.confirmed_costs.v1"]
     intake_id: str
+    simulation: bool = False
     datacenter_name: str | None = None
     currency: Literal["KRW"]
     period_granularity: Literal["monthly", "model_period", "calendar_year"] | None
@@ -237,7 +238,7 @@ def build_report(ds: ConfirmedDataset, q: dict, cs: dict, ts_meta: dict, ts: dic
         "## 1. 분석 개요",
         f"- 분석 대상: {name}",
         f"- 분석 기간: {period_range} ({len(ds.periods)}개 {'월' if ds.period_granularity == 'monthly' else '구간'})",
-        f"- 업로드 파일: {files}",
+        f"- 분석 유형: 가상 센터 모델 추정 (실측값 없음)" if ds.simulation else f"- 업로드 파일: {files}",
         f"- 분석에 사용한 데이터 범위: 25개 표준 비용 항목 중 값이 포함된 {len(cs['per_item'])}개 항목, "
         f"적용 대상 칸 {q['applicable_cells']}개 중 {q['cell_counts']['actual'] + q['cell_counts']['approved_estimate']}개(완전성 {pct(q['completeness_pct'])})",
     ]), "evidence_refs": ["metadata.files", "metadata.quality"]})
@@ -356,7 +357,7 @@ def analyze_confirmed(data: dict, emit: Emit, settings: Settings | None = None) 
 
     emit("progress", {"stage": "data_quality", "message": "데이터 완전성과 추정값 비중을 계산하고 있습니다."})
     q = quality(ds)
-    if q["cell_counts"]["actual"] == 0:
+    if q["cell_counts"]["actual"] == 0 and not (ds.simulation and not ds.files and q["estimate_amount"] > 0):
         raise AgentInputError("실제 비용 값이 없어 분석할 수 없습니다.")
     decide("data_quality", f"완전성 {q['completeness_pct']:.1f}%, 추정 비중 {q['estimate_share_pct']:.1f}%",
            "실제 값과 승인 추정값을 구분해 집계", **{k: q[k] for k in ("cell_counts", "completeness_pct", "estimate_share_pct")})

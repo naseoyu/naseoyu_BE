@@ -11,7 +11,8 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -177,6 +178,45 @@ def cost_structure(ds: ConfirmedDataset) -> dict:
                 scopes[key] += cell.value
         result["scope_totals"] = scopes
     return result
+
+
+def annual_forecast(ds: ConfirmedDataset) -> dict | None:
+    """Aggregate confirmed monthly model/actual values by operating year; no extrapolation."""
+    if ds.period_granularity != "monthly" or not ds.periods:
+        return None
+    spec = ds.specs.get("commencement_date", {})
+    try:
+        anchor = date.fromisoformat(spec["value"])
+        dates = [date.fromisoformat(p + "-01") for p in ds.periods]
+    except (KeyError, TypeError, ValueError):
+        return None
+    buckets: dict[str, list[int]] = {}
+    for idx, month in enumerate(dates):
+        delta = (month.year - anchor.year) * 12 + month.month - anchor.month
+        year = delta // 12
+        key = "yMinus1" if delta < 0 else "y0" if year == 0 else f"yPlus{year}"
+        if key not in PERIOD_NAMES:
+            return None  # Do not discard data outside the supported 5-year model.
+        buckets.setdefault(key, []).append(idx)
+    periods = []
+    for key, indices in buckets.items():
+        first, last = min(dates[i] for i in indices), max(dates[i] for i in indices)
+        periods.append({"key": key, "label": pname(key), "startDate": first.isoformat(),
+                        "endDate": last.replace(day=monthrange(last.year, last.month)[1]).isoformat(),
+                        "months": len(indices), "source_periods": [ds.periods[i] for i in indices]})
+    items = []
+    for it in sorted(ds.items, key=lambda it: it.item_number):
+        cells = []
+        for key, indices in buckets.items():
+            selected = [it.cells[i] for i in indices]
+            actual = sum(c.value for c in selected if c.origin == "actual")
+            estimate = sum(c.value for c in selected if c.origin == "approved_estimate")
+            count = sum(c.value is not None for c in selected)
+            cells.append({"period": key, "actual": actual, "approved_estimate": estimate,
+                          "total": actual + estimate if count else None,
+                          "included_months": count, "missing_months": len(indices) - count})
+        items.append({"item_number": it.item_number, "label": it.label, "cells": cells})
+    return {"periods": periods, "items": items}
 
 
 def _ts_candidates(ds: ConfirmedDataset, settings: Settings) -> tuple[dict | None, dict]:
@@ -414,6 +454,7 @@ def analyze_confirmed(data: dict, emit: Emit, settings: Settings | None = None) 
         "metadata": {
             "input_schema": CONFIRMED_SCHEMA, "intake_id": ds.intake_id, "period_granularity": ds.period_granularity,
             "periods": ds.periods, "files": ds.files, "quality": q, "cost_structure": cs,
+            "annual_forecast": annual_forecast(ds),
             "estimates_applied": ds.estimates_applied, "estimates_excluded": ds.estimates_excluded,
             "missing_without_estimate": ds.missing_without_estimate,
             "items": [it.model_dump() for it in ds.items],

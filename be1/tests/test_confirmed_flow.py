@@ -124,3 +124,17 @@ def test_adapter_rejects_other_inputs():
         pass
     with pytest.raises(UnsupportedInput):
         asyncio.run(TeamAgent(MOCK).analyze(SimpleNamespace(name="x", inputs={"input_schema": "be2.csv.raw.v1"}), emit))
+
+
+def test_annual_forecast_preserves_actual_zero_and_unconfirmed_cells(tmp_path):
+    from be1_agent.agent.confirmed_flow import annual_forecast, ConfirmedDataset, cost_structure
+    ds = ConfirmedDataset.model_validate(dataset(tmp_path, [("m.csv", monthly_csv())], select=False))
+    result = annual_forecast(ds)
+    assert result is not None
+    assert [p["key"] for p in result["periods"]] == ["y0", "yPlus1"]
+    assert [p["months"] for p in result["periods"]] == [12, 12]
+    cells = [c for i in result["items"] for c in i["cells"]]
+    assert any(c["total"] == 0 and c["included_months"] > 0 for c in cells)
+    assert any(c["total"] is None and c["included_months"] == 0 for c in cells)
+    assert any(c["included_months"] and c["missing_months"] for c in cells)
+    assert sum(c["total"] or 0 for c in cells) == cost_structure(ds)["grand_total"]

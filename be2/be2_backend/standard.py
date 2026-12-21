@@ -19,6 +19,9 @@ from .usage import OperatorConditions
 SETTINGS = '1_기본설정_및_안내'
 COSTS = '2_25개항목_입력양식'
 KEYS = 'center_name cooling_mode start_date duration_months it_capacity_kw utilization_rate design_pue kepco_tariff resident_staff dia_bandwidth_gbps'.split()
+WEB_KEYS = {'center_name', 'cooling_mode', 'start_date', 'duration_months', 'dia_bandwidth_gbps'}
+COMPACT_KEYS = set(KEYS) - WEB_KEYS
+TARIFFS = {str(n): f'KEPCO_OPT_{n}' for n in (1, 2, 3)}
 LABELS = ('전력료|인터넷 전용 회선비|발전기 연료비|식수용 상수도비|냉각용 공업용수비|GPU 감가상각비|'
           '데이터센터 구축비|Fit-out 공사비|액체냉각 구축비|인건비|시설 운영 외주비|네트워크 운영 외주비|'
           '건물 유지보수비|CRAH 필터 교체비|전원설비 유지보수비|환경설비 유지보수비|NW 설비 유지보수비|'
@@ -55,7 +58,10 @@ def read_template(data):
                     check(b'<!DOCTYPE' not in xml and b'<!ENTITY' not in xml, '지원하지 않는 XML입니다.')
         book = load_workbook(io.BytesIO(data), read_only=True, data_only=False, keep_links=False)
         try:
-            settings = list(book[SETTINGS].iter_rows(min_row=12, max_row=21, max_col=3, values_only=True))
+            # 새 양식은 A12:F16만 읽는다. 기존 10행 양식은 첫 키로 구분한다.
+            settings = list(book[SETTINGS].iter_rows(min_row=12, max_row=16, max_col=6, values_only=True))
+            if settings and settings[0][0] == KEYS[0]:
+                settings.extend(book[SETTINGS].iter_rows(min_row=17, max_row=21, max_col=6, values_only=True))
             rows = list(book[COSTS].iter_rows(min_row=5, max_row=29, max_col=8, values_only=True))
         finally:
             book.close()
@@ -63,8 +69,19 @@ def read_template(data):
         raise
     except Exception as exc:
         raise IntakeError('INVALID_STANDARD', '구축자 25개 항목 표준 XLSX 양식을 사용하세요.') from exc
-    check([r[0] for r in settings] == KEYS and len(rows) == 25, '표준 양식의 행 구성을 확인하세요.')
-    config = {key: value for key, _, value in settings}
+    keys = [r[0] for r in settings]
+    compact = len(keys) == 5 and set(keys) == COMPACT_KEYS
+    check((compact or keys == KEYS) and len(rows) == 25, '표준 양식의 기본설정 키와 비용 25개 행을 확인하세요.')
+    config = {r[0]: r[2] for r in settings}
+    tariff = config['kepco_tariff']
+    # Excel 드롭다운은 숫자를 문자열로 저장할 수도 있다.
+    if type(tariff) in (int, float) and tariff in (1, 2, 3):
+        tariff = str(int(tariff))
+    if isinstance(tariff, str):
+        tariff = tariff.strip()
+    config['kepco_tariff'] = TARIFFS.get(tariff, tariff)
+    if compact and tariff is not None:
+        check(config['kepco_tariff'] in TARIFFS.values(), '한전 요금제는 1, 2, 3 중 하나를 선택하세요.')
     values = {}
     # C024와 C025는 중복된다. 코드만으로 항목을 결정하지 않는다.
     for n, row in enumerate(rows, 1):
@@ -76,7 +93,7 @@ def read_template(data):
 
 
 def validate(config, values, inputs):
-    d = config['start_date']
+    d = config.get('start_date', inputs.commencement_date)
     if isinstance(d, datetime):
         d = d.date()
     expected = {'start_date': inputs.commencement_date.isoformat(), 'duration_months': inputs.usage_months,
@@ -84,6 +101,7 @@ def validate(config, values, inputs):
                 'cooling_mode': 'AIR' if P.GPU_SYSTEMS[inputs.gpu_system_index-1].cooling == P.AIR else 'DLC'}
     config['start_date'] = d.isoformat() if isinstance(d, date) else d
     for key, val in expected.items():
+        config.setdefault(key, val)
         check(config[key] == val, f'화면과 엑셀의 조건이 다릅니다. {key} 엑셀 값은 {str(config[key])[:40]}입니다.')
     check(values.get(6, inputs.gpu_depreciation_years*12) == inputs.gpu_depreciation_years*12,
           'GPU 내용연수(G10)는 화면 감가상각 기간(년) × 12개월과 일치해야 합니다.')
@@ -98,6 +116,10 @@ def validate(config, values, inputs):
 def standard_preview(name, data, body, store):
     inputs = body.model_inputs()
     config, values = read_template(data)
+    compact = 'start_date' not in config
+    if compact:
+        # 새 양식에서 빠진 공통 조건은 검증한 화면 사양으로 채운다.
+        config['center_name'] = body.datacenterName
     validate(config, values, inputs)
     model = compute(inputs)
     start = model.month_index(inputs.commencement_date)
@@ -160,7 +182,7 @@ def standard_preview(name, data, body, store):
                    basis={'summary': formulas[n], 'inputs_used': used}, assumptions=[formulas[n]])
         est['source'].update(file=name, scope='center' if n in (1, 4, 5) else 'dedicated',
                              sheet=SETTINGS if n == 1 else COSTS,
-                             reference='표준 양식 C16:C19' if n == 1 else f'표준 양식 G{n+4}',
+                             reference=('표준 양식 A12:F16' if compact else '표준 양식 C16:C19') if n == 1 else f'표준 양식 G{n+4}',
                              verification='일반용 고압B 모의 요금' if n == 1 else '단가 환산 추정')
     for status in ('estimated', 'policy_excluded', 'unavailable', 'not_applicable'):
         session['estimate_summary'][status] = sum(e['calculation_status'] == status for e in session['estimates'])

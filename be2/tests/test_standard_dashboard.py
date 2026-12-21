@@ -14,7 +14,7 @@ BASE = dict(commencementDate='2026-12-01', usageDuration='24개월', diaBandwidt
             gpuSystemType='1_NVIDIA DGX H100', gpuCount='12', storageCapacity='표준형 권장 스토리지 필요량')
 
 
-def workbook(change=None):
+def workbook(change=None, *, compact=False, tariff=3):
     book = Workbook()
     config = book.active
     config.title = SETTINGS
@@ -27,8 +27,19 @@ def workbook(change=None):
         rows.cell(i+4, 5, label)
         rows.cell(i+4, 8, UNITS.get(i,'원/월'))
         rows.cell(i+4, 7, {1:None, 2:3500000, 4:1100, 5:500, 6:60, 9:0, 18:0.08}.get(i,100))
+    if compact:
+        config.delete_rows(12, 10)
+        for i, (key, value) in enumerate([('it_capacity_kw', 2500), ('utilization_rate', 0.8),
+                                          ('design_pue', 1.35), ('kepco_tariff', tariff),
+                                          ('resident_staff', 50)], 12):
+            config.cell(i, 1, key)
+            config.cell(i, 3, value)
+            config.cell(i, 6, '안내')
+        config['A17'] = '참고'
+        rows['G10'] = None
     if change:
-        rows[change[0]] = change[1]
+        target = config if change[0][0] in 'AC' else rows
+        target[change[0]] = change[1]
     out = BytesIO()
     book.save(out)
     return out.getvalue()
@@ -75,3 +86,30 @@ def test_scope_totals_and_source(tmp_path):
     assert totals['선택 GPU·회선'] == (17500000 + 129866667 + 41600000) * 24
     assert dataset.items[0].cells[0].source.startswith('sample.xlsx')
     assert dataset.items[0].cells[0].value == 317027419
+
+
+@pytest.mark.parametrize('tariff', [1, 2, 3, '1', '2', '3'])
+def test_compact_specs_and_tariff(tmp_path, tariff):
+    from be2_backend.standard import read_template
+    raw = workbook(compact=True, tariff=tariff)
+    config, values = read_template(raw)
+    assert config['kepco_tariff'] == f'KEPCO_OPT_{tariff}'
+    assert values[9] == 0 and values[25] == 100
+    body = OperatorConditions(**{**BASE, 'datacenterName': '테스트센터', 'usageDuration': '12개월',
+                                 'commencementDate': '2027-01-01', 'diaBandwidth': '10 Gbps',
+                                 'gpuDepreciationYears': 3})
+    data = standard_preview('compact.xlsx', raw, body, IntakeStore(tmp_path))
+    assert data['periods'] == [f'2027-{m:02}' for m in range(1, 13)]
+    assert data['datacenter_name'] == '테스트센터'
+    assert len(data['items']) == 25
+    estimates = {e['item_number']: e for e in data['estimates']}
+    assert estimates[1]['source']['reference'] == '표준 양식 A12:F16'
+    assert estimates[2]['estimated_total'] == 3500000 * 10 * 12
+    assert data['items'][24]['cells'][0]['value'] == 100
+
+
+@pytest.mark.parametrize('change', [('C15', 0), ('C15', 4), ('C15', True), ('C15', 1.5),
+                                    ('C15', '=1'), ('A16', 'design_pue'), ('E29', '오류')])
+def test_reject_bad_compact(tmp_path, change):
+    with pytest.raises(IntakeError):
+        standard_preview('bad.xlsx', workbook(change, compact=True), OperatorConditions(**BASE), IntakeStore(tmp_path))

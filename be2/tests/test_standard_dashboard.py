@@ -19,7 +19,7 @@ def workbook(change=None, *, compact=False, tariff=3):
     config = book.active
     config.title = SETTINGS
     rows = book.create_sheet(COSTS)
-    for i, (key, val) in enumerate(zip(KEYS, ('test','AIR','2026-12-01',24,2500,0.8,1.35,'KEPCO_OPT_3',50,5)), 12):
+    for i, (key, val) in enumerate(zip(KEYS, ('test','AIR','2026-12-01',24,2500,0.8,1.35,tariff,50,5)), 12):
         config.cell(i, 1, key)
         config.cell(i, 3, val)
     for i, label in enumerate(LABELS, 1):
@@ -88,28 +88,24 @@ def test_scope_totals_and_source(tmp_path):
     assert dataset.items[0].cells[0].value == 317027419
 
 
-@pytest.mark.parametrize('tariff', [1, 2, 3, '1', '2', '3'])
-def test_compact_specs_and_tariff(tmp_path, tariff):
+@pytest.mark.parametrize('tariff', [1, 2, 3, '1', '2', '3', 'KEPCO_OPT_3'])
+def test_final_template_tariff(tmp_path, tariff):
     from be2_backend.standard import read_template
-    raw = workbook(compact=True, tariff=tariff)
+    raw = workbook(tariff=tariff)
     config, values = read_template(raw)
-    assert config['kepco_tariff'] == f'KEPCO_OPT_{tariff}'
+    assert config['kepco_tariff'] == f'KEPCO_OPT_{str(tariff)[-1]}'
     assert values[9] == 0 and values[25] == 100
-    body = OperatorConditions(**{**BASE, 'datacenterName': '테스트센터', 'usageDuration': '12개월',
-                                 'commencementDate': '2027-01-01', 'diaBandwidth': '10 Gbps',
-                                 'gpuDepreciationYears': 3})
-    data = standard_preview('compact.xlsx', raw, body, IntakeStore(tmp_path))
-    assert data['periods'] == [f'2027-{m:02}' for m in range(1, 13)]
-    assert data['datacenter_name'] == '테스트센터'
-    assert len(data['items']) == 25
-    estimates = {e['item_number']: e for e in data['estimates']}
-    assert estimates[1]['source']['reference'] == '표준 양식 A12:F16'
-    assert estimates[2]['estimated_total'] == 3500000 * 10 * 12
-    assert data['items'][24]['cells'][0]['value'] == 100
+    data = standard_preview('final.xlsx', raw, OperatorConditions(**BASE), IntakeStore(tmp_path))
+    assert len(data['items']) == 25 and len(data['periods']) == 24
 
 
-@pytest.mark.parametrize('change', [('C15', 0), ('C15', 4), ('C15', True), ('C15', 1.5),
-                                    ('C15', '=1'), ('A16', 'design_pue'), ('E29', '오류')])
-def test_reject_bad_compact(tmp_path, change):
+@pytest.mark.parametrize('change', [('C19', 0), ('C19', 4), ('C19', True), ('C19', 1.5),
+                                    ('C19', '=1'), ('A21', 'design_pue'), ('E29', '오류')])
+def test_reject_bad_final(tmp_path, change):
     with pytest.raises(IntakeError):
-        standard_preview('bad.xlsx', workbook(change, compact=True), OperatorConditions(**BASE), IntakeStore(tmp_path))
+        standard_preview('bad.xlsx', workbook(change), OperatorConditions(**BASE), IntakeStore(tmp_path))
+
+
+def test_reject_compact(tmp_path):
+    with pytest.raises(IntakeError):
+        standard_preview('compact.xlsx', workbook(compact=True), OperatorConditions(**BASE), IntakeStore(tmp_path))
